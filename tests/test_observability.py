@@ -87,3 +87,12 @@ def test_unhandled_error_is_500_with_request_id_and_no_leak():
     assert body["error"]["request_id"]
     # internal exception text must not leak to the client
     assert "secret internal detail" not in r.text
+
+
+def test_cors_allows_just_cake_easy_on_the_shops_own_domain(client):
+    for origin in ("https://easy.justcakemtl.com", "https://just-cake-easy.fly.dev"):
+        pre = client.options(
+            "/api/v1/auth/login",
+            headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+        )
+        assert pre.headers.get("access-control-allow-origin") == origin

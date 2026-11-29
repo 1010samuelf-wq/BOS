@@ -1,0 +1,46 @@
+# Put one of the apps on a domain of our own (e.g. easy.justcakemtl.com).
+#
+# Asks Fly for an HTTPS certificate for the name, then prints what the domain
+# still needs: the DNS record to add, and whether the certificate is issued yet.
+# Safe to run again; it just reports the current state, so run it after adding
+# the DNS record to check it went through.
+
+name: Custom domain
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app
+        type: choice
+        default: just-cake-easy
+        options:
+          - just-cake-easy
+          - just-cake-dashboard
+          - just-cake-menu
+          - just-cake-bakery
+      hostname:
+        description: The domain name, e.g. easy.justcakemtl.com
+        type: string
+        required: true
+
+jobs:
+  cert:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: ${{ inputs.app }}
+      HOST: ${{ inputs.hostname }}
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Ask Fly for a certificate
+        run: |
+          if flyctl certs show "$HOST" --app "$APP" >/dev/null 2>&1; then
+            echo "Fly already has $HOST on $APP."
+          else
+            flyctl certs add "$HOST" --app "$APP"
+          fi
+      - name: What the DNS needs, and the certificate's status
+        run: |
+          flyctl certs setup "$HOST" --app "$APP" || true
+          flyctl certs show "$HOST" --app "$APP"

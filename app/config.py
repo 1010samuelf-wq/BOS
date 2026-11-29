@@ -13,7 +13,11 @@ INSECURE_JWT_SECRET = "dev-only-insecure-secret-change-me-in-production"
 
 
 # Front ends this project deploys itself; always allowed by CORS.
-FIRST_PARTY_ORIGINS = ("https://just-cake-easy.fly.dev",)
+FIRST_PARTY_ORIGINS = (
+    "https://just-cake-easy.fly.dev",
+    # The same Just Cake Easy app under the shop's own domain.
+    "https://easy.justcakemtl.com",
+)
 
 
 class Settings(BaseSettings):

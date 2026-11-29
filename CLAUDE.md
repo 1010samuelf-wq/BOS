@@ -148,8 +148,9 @@ These are all real bugs that were shipped or nearly shipped. Read before editing
   `easy.html`) and its own `security-headers.easy.conf`, which allows the
   microphone for the 🎤 button — the dashboard's headers block it, so don't
   "unify" them. Its origin is allowed by CORS in code
-  (`FIRST_PARTY_ORIGINS` in `app/config.py`), not via the `BOS_CORS_ORIGINS`
-  secret. It deliberately has no reports, settings or problem list (the
+  (`FIRST_PARTY_ORIGINS` in `app/config.py`, both its fly.dev name and
+  `easy.justcakemtl.com`), not via the `BOS_CORS_ORIGINS` secret. The custom
+  domain's certificate is added by `.github/workflows/domain.yml`. It deliberately has no reports, settings or problem list (the
   owner's call: it would confuse the people it's for).
 - **The problem checker (`app/services/problems.py`) is read in two places:**
   `GET /problems` → the dashboard's "Needs attention" card (managers and
