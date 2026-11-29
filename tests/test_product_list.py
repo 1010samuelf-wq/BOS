@@ -21,7 +21,7 @@ def _products(client):
 
 
 def test_the_bundled_list_is_offered_with_its_rows(client):
-    assert {"name": LIST, "rows": 45} in client.get(URL).json()
+    assert {"name": LIST, "rows": 45, "current": False} in client.get(URL).json()
     rows = _rows(client)
     rum = next(r for r in rows if r["baker_name"] == "Rum balls")
     assert (rum["name"], rum["price"], rum["category"]) == ("Classic Rum Truffles", "48", "Platters")

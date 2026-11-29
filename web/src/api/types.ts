@@ -54,6 +54,8 @@ export interface Product {
   photo_url: string | null;
   /** A person checked this product's flagged name and it's meant to be that way. */
   name_ok?: boolean;
+  /** A sentence or two for customers. Optional. */
+  description?: string | null;
 }
 /** A product on sale whose name needs a look: a double of another, or a number in it. */
 export interface ProductFlag {
@@ -134,6 +136,8 @@ export interface PublicProduct {
 export interface ProductList {
   name: string;
   rows: number;
+  /** The newest list, which opens first; the others are old lists. */
+  current?: boolean;
 }
 export interface ProductListRow {
   name: string;
@@ -142,6 +146,11 @@ export interface ProductListRow {
   category: string | null;
   note: string;
   include: boolean;
+  description?: string;
+  /** Set when the item is already sold (saved from an older list): saving updates it. */
+  current_id?: number | null;
+  current_name?: string | null;
+  current_price?: string | null;
 }
 export interface ProductListChange {
   action: "add" | "update" | "unchanged" | "skip" | "excluded";

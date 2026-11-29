@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ProductListChange, ProductListRow } from "../api/types";
-import { clearDraft, editedCount, leftAfterSave, loadDraft, saveDraft, startingRows, summarize } from "./productListDraft";
+import {
+  clearDraft,
+  editedCount,
+  leftAfterSave,
+  listLabel,
+  loadDraft,
+  oneSaved,
+  rowProblem,
+  saveDraft,
+  startingRows,
+  summarize,
+} from "./productListDraft";
 
 const row = (baker: string, name = baker + " (nice)", price = "48"): ProductListRow => ({
   name, baker_name: baker, price, category: "Platters", note: "", include: true,
@@ -67,5 +78,47 @@ describe("after saving", () => {
     });
     const left = leftAfterSave(rows, [c("add"), c("update"), c("unchanged"), c("excluded"), c("skip")]);
     expect(left.map((r) => r.baker_name)).toEqual(["Unticked", "Bad price"]);
+  });
+});
+
+describe("descriptions", () => {
+  it("keeps a typed description over the suggested one, and counts it as an edit", () => {
+    const base = [{ ...row("Lemon"), description: "Tangy." }];
+    const typed = [{ ...base[0], description: "Very tangy." }];
+    expect(startingRows(base, typed)[0].description).toBe("Very tangy.");
+    expect(editedCount(base, typed)).toBe(1);
+    expect(editedCount(base, base)).toBe(0);
+  });
+
+  it("keeps the suggestion when an older draft had no description", () => {
+    const base = [{ ...row("Lemon"), description: "Tangy." }];
+    const oldDraft = [row("Lemon", "Lemon Cake")];
+    expect(startingRows(base, oldDraft)[0]).toMatchObject({ name: "Lemon Cake", description: "Tangy." });
+  });
+});
+
+describe("saving one item", () => {
+  it("names a list by its month", () => {
+    expect(listLabel("products_2026-11")).toBe("November 2026");
+    expect(listLabel("products_2026-01")).toBe("January 2026");
+    expect(listLabel("something")).toBe("something");
+  });
+
+  it("asks for a name and a price before sending", () => {
+    expect(rowProblem(row("Lemon", " "))).toMatch(/name/);
+    expect(rowProblem(row("Lemon", "Lemon Cake", ""))).toMatch(/price/);
+    expect(rowProblem(row("Lemon", "Lemon Cake", "16?"))).toMatch(/price/);
+    expect(rowProblem(row("Lemon", "Lemon Cake", "$4.50"))).toBeNull();
+  });
+
+  it("treats added, updated and already-right as saved, and passes the reason on otherwise", () => {
+    const c = (action: ProductListChange["action"], reason = ""): ProductListChange => ({
+      action, name: "x", baker_name: "x", product_id: null, old_name: null, old_price: null, new_price: null, reason,
+    });
+    expect(oneSaved(c("add"))).toEqual({ ok: true });
+    expect(oneSaved(c("update"))).toEqual({ ok: true });
+    expect(oneSaved(c("unchanged"))).toEqual({ ok: true });
+    expect(oneSaved(c("skip", "two rows have this name"))).toEqual({ ok: false, reason: "two rows have this name" });
+    expect(oneSaved(undefined)).toMatchObject({ ok: false });
   });
 });

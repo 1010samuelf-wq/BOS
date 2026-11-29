@@ -17,8 +17,8 @@ from app.schemas.product_list import (
     ProductListChangeOut,
     ProductListImportIn,
     ProductListImportOut,
+    ProductListOfferOut,
     ProductListOut,
-    ProductListRow,
 )
 from app.tools import product_list as pl
 
@@ -29,14 +29,20 @@ router = APIRouter(prefix="/product-lists", tags=["catalog"])
 def list_product_lists(
     db: Session = Depends(get_db), _: User = Depends(require_section("settings"))
 ):
-    """Each list with how many of its rows are still to be added."""
+    """Each list with how many of its rows are still to do, newest first. The
+    newest is the current one; the rest are old lists, kept as they were."""
+    newest = pl.current()
     return [
-        ProductListOut(name=n, rows=len(pl.remaining(db, pl.read_list(pl.list_path(n)))))
+        ProductListOut(
+            name=n,
+            rows=len(pl.remaining(db, pl.read_list(pl.list_path(n)), n)),
+            current=n == newest,
+        )
         for n in pl.lists()
     ]
 
 
-@router.get("/{name}", response_model=list[ProductListRow])
+@router.get("/{name}", response_model=list[ProductListOfferOut])
 def get_product_list(
     name: str, db: Session = Depends(get_db), _: User = Depends(require_section("settings"))
 ):
@@ -46,7 +52,15 @@ def get_product_list(
     path = pl.list_path(name)
     if path is None:
         raise not_found(f"Product list {name!r} not found")
-    return [ProductListRow(**r.__dict__) for r in pl.remaining(db, pl.read_list(path))]
+    return [
+        ProductListOfferOut(
+            **o.row.__dict__,
+            current_id=o.product.id if o.product else None,
+            current_name=o.product.name if o.product else None,
+            current_price=o.product.price if o.product else None,
+        )
+        for o in pl.remaining(db, pl.read_list(path), name)
+    ]
 
 
 @router.post("/import", response_model=ProductListImportOut)
@@ -55,10 +69,12 @@ def import_products(
     db: Session = Depends(get_db),
     _: User = Depends(require_section("settings")),
 ):
+    if payload.list is not None and pl.list_path(payload.list) is None:
+        raise not_found(f"Product list {payload.list!r} not found")
     rows = [pl.Row(**r.model_dump()) for r in payload.rows]
     changes = pl.plan(db, rows)
     if payload.apply:
-        pl.apply(db, changes)
+        pl.apply(db, changes, payload.list)
         db.commit()
     return ProductListImportOut(
         applied=payload.apply,

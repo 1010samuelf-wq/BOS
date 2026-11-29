@@ -175,7 +175,7 @@ export const listProductsByCategory = (category: string) =>
 export const listCategories = () => api<string[]>("/products/categories");
 /** Doubles and names with a number in them (GET /products/flags). */
 export const listProductFlags = () => api<ProductFlag[]>("/products/flags");
-export const createProduct = (body: { name: string; price: string; category?: string | null; photo_url?: string | null }) =>
+export const createProduct = (body: { name: string; price: string; category?: string | null; photo_url?: string | null; description?: string | null }) =>
   api<Product>("/products", { method: "POST", body });
 export const updateProduct = (id: number, body: Partial<Product>) =>
   api<Product>(`/products/${id}`, { method: "PUT", body });
@@ -223,8 +223,8 @@ export const updateIngredient = (id: number, body: Partial<Ingredient>) =>
 export const listProductLists = () => api<ProductList[]>("/product-lists");
 export const getProductList = (name: string) =>
   api<ProductListRow[]>(`/product-lists/${encodeURIComponent(name)}`);
-export const importProductList = (rows: ProductListRow[], apply: boolean) =>
-  api<ProductListImport>("/product-lists/import", { method: "POST", body: { rows, apply } });
+export const importProductList = (rows: ProductListRow[], apply: boolean, list?: string) =>
+  api<ProductListImport>("/product-lists/import", { method: "POST", body: { rows, apply, list } });
 // Supplier price sheets shipped with the app: preview, then apply.
 export const listPriceSheets = () => api<PriceSheet[]>("/price-sheets");
 export const importPriceSheet = (name: string, apply: boolean) =>

@@ -1,0 +1,142 @@
+"""The newest price list is the current one; older lists stay as they were.
+
+A product saved from an older list is still offered by the newer one (it may
+have a new price) and saving it there updates that product rather than adding
+a second. Descriptions travel from the list onto the product.
+"""
+
+from decimal import Decimal
+
+URL = "/api/v1/product-lists"
+OLD, NEW = "products_2026-10", "products_2026-11"
+
+
+def _rows(client, name):
+    r = client.get(f"{URL}/{name}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _save(client, rows, name):
+    r = client.post(f"{URL}/import", json={"rows": rows, "apply": True, "list": name})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _row(rows, baker):
+    return next(r for r in rows if r["baker_name"] == baker)
+
+
+def _products(client):
+    return {p["name"]: p for p in client.get("/api/v1/products").json()}
+
+
+def test_the_newest_list_is_current_and_the_old_one_is_kept(client):
+    lists = client.get(URL).json()
+    assert [(l["name"], l["current"]) for l in lists] == [(NEW, True), (OLD, False)]
+    assert {l["name"]: l["rows"] for l in lists} == {NEW: 58, OLD: 45}
+
+
+def test_new_rows_come_with_a_suggested_name_and_description(client):
+    row = _row(_rows(client, NEW), "Brittle choc. log")
+    assert row["name"] == "Chocolate Brittle Log"
+    assert row["price"] == "125"
+    assert row["note"] == "Was 135"
+    assert row["description"]
+    assert row["current_id"] is None
+
+
+def test_the_old_list_keeps_its_notes(client):
+    rows = _rows(client, OLD)
+    assert len(rows) == 45
+    assert all(r["description"] == "" for r in rows)
+    assert any(r["note"] for r in rows)
+
+
+def test_saving_a_row_keeps_the_edited_name_and_description(client):
+    row = _row(_rows(client, NEW), "Lemon")
+    row["name"] = "Lemon Chiffon Cake"
+    row["description"] = "  Light and lemony.  "
+    _save(client, [row], NEW)
+
+    p = _products(client)["Lemon Chiffon Cake"]
+    assert p["description"] == "Light and lemony."
+    assert Decimal(p["price"]) == Decimal("95")
+    assert "Lemon" not in {r["baker_name"] for r in _rows(client, NEW)}
+
+
+def test_a_product_from_the_old_list_is_offered_again_and_updated_not_duplicated(client):
+    old = _row(_rows(client, OLD), "Lemon globes")
+    _save(client, [old], OLD)
+    before = _products(client)[old["name"]]
+    assert Decimal(before["price"]) == Decimal(old["price"])
+
+    # Still on the new list, showing what it's sold as now.
+    new = _row(_rows(client, NEW), "Lemon globes")
+    assert new["current_id"] == before["id"]
+    assert new["current_name"] == old["name"]
+    assert Decimal(new["current_price"]) == Decimal(old["price"])
+
+    body = _save(client, [new], NEW)
+    assert [c["action"] for c in body["changes"]] == ["update"]
+    saved = _products(client)
+    assert list(saved) == ["Lemon Globes"]
+    assert saved["Lemon Globes"]["id"] == before["id"]
+    assert Decimal(saved["Lemon Globes"]["price"]) == Decimal("45")
+    assert saved["Lemon Globes"]["description"] == new["description"]
+
+    # Done on both lists now.
+    assert "Lemon globes" not in {r["baker_name"] for r in _rows(client, NEW)}
+    assert "Lemon globes" not in {r["baker_name"] for r in _rows(client, OLD)}
+
+
+def test_saving_from_the_new_list_takes_the_row_off_the_old_one_too(client):
+    _save(client, [_row(_rows(client, NEW), "Wafer wedges")], NEW)
+    assert "Wafer wedges" not in {r["baker_name"] for r in _rows(client, OLD)}
+
+
+def test_a_product_already_right_drops_off_when_saved(client):
+    old = _row(_rows(client, OLD), "Halvah - long rectangle")
+    _save(client, [old], OLD)
+    new = _row(_rows(client, NEW), "Halvah - long rectangle")
+    new["description"] = ""  # same name and price as the old list: nothing to change
+    body = _save(client, [new], NEW)
+    assert [c["action"] for c in body["changes"]] == ["unchanged"]
+    assert "Halvah - long rectangle" not in {r["baker_name"] for r in _rows(client, NEW)}
+
+
+def test_a_retired_product_is_not_offered_by_the_new_list(client):
+    old = _row(_rows(client, OLD), "Lemon globes")
+    _save(client, [old], OLD)
+    pid = _products(client)[old["name"]]["id"]
+    assert client.put(f"/api/v1/products/{pid}", json={"active": False}).status_code == 200
+    assert "Lemon globes" not in {r["baker_name"] for r in _rows(client, NEW)}
+
+
+def test_saving_everything_on_the_new_list_empties_it(client):
+    rows = [r for r in _rows(client, NEW) if r["price"]]
+    _save(client, rows, NEW)
+    left = _rows(client, NEW)
+    assert all(not r["price"] for r in left)
+    assert len(left) == 58 - len(rows)
+
+
+def test_an_unknown_list_name_is_refused(client):
+    row = _rows(client, NEW)[0]
+    r = client.post(f"{URL}/import", json={"rows": [row], "apply": True, "list": "products_9999"})
+    assert r.status_code == 404
+    assert _products(client) == {}
+
+
+def test_a_product_description_can_be_set_and_cleared(client, make_product):
+    p = make_product(name="Babka", price="20.00")
+    r = client.put(f"/api/v1/products/{p['id']}", json={"description": "  Swirled.  "})
+    assert r.json()["description"] == "Swirled."
+    r = client.put(f"/api/v1/products/{p['id']}", json={"description": "   "})
+    assert r.json()["description"] is None
+
+
+def test_the_website_shows_the_description(client):
+    r = client.post("/api/v1/products", json={"name": "Tart", "price": "75", "description": "Crisp."})
+    assert r.status_code == 201
+    assert client.get("/api/v1/public/products").json()[0]["description"] == "Crisp."

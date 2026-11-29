@@ -14,9 +14,21 @@ import remarkGfm from "remark-gfm";
 
 import { ApiRequestError } from "../api/client";
 import * as api from "../api/endpoints";
-import type { AssistantProposal, Company, Order, Product, ProductFlag, ScannedOrder, ScannedVendorInvoice, ScanResult } from "../api/types";
+import type {
+  AssistantProposal,
+  Company,
+  Order,
+  Product,
+  ProductFlag,
+  ProductList,
+  ProductListRow,
+  ScannedOrder,
+  ScannedVendorInvoice,
+  ScanResult,
+} from "../api/types";
 import { stablePrefix } from "../assistant/partial";
 import { matchesSearch } from "../settings/catalogView";
+import { listLabel, loadDraft, oneSaved, rowProblem, saveDraft, startingRows } from "../settings/productListDraft";
 import { brochurePages } from "../flyer/flyer";
 import FlyerPage from "../flyer/FlyerPage";
 import { streamChat } from "../assistant/stream";
@@ -1011,13 +1023,20 @@ function ScannedBill({ bill, onDone }: { bill: ScannedVendorInvoice; onDone: () 
 function Products({ onBack }: { onBack: () => void }) {
   const products = useQuery({ queryKey: ["products", true], queryFn: () => api.listProducts(true) });
   const flagged = useQuery({ queryKey: ["product-flags"], queryFn: api.listProductFlags });
+  const lists = useQuery({ queryKey: ["product-lists"], queryFn: api.listProductLists });
   const [editing, setEditing] = useState<Product | "new" | null>(null);
   const [showFlyer, setShowFlyer] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
 
   const flags = new Map((flagged.data ?? []).map((f) => [f.product_id, f]));
   if (showFlyer) return <Brochure onBack={() => setShowFlyer(false)} />;
+  const allLists = lists.data ?? [];
+  const currentList = allLists.find((l) => l.current) ?? allLists[0];
+  if (showList && currentList) {
+    return <PriceLists current={currentList} old={allLists.filter((l) => l !== currentList)} onBack={() => setShowList(false)} />;
+  }
   if (editing) {
     return (
       <ProductEditor
@@ -1040,6 +1059,11 @@ function Products({ onBack }: { onBack: () => void }) {
       <div className="easy-search">
         <button className="easy-btn go" onClick={() => setEditing("new")}>➕ New product</button>
         <button className="easy-btn" style={{ background: "#8a6b4f" }} onClick={() => setShowFlyer(true)}>📰 Flyer</button>
+        {currentList && currentList.rows > 0 && (
+          <button className="easy-btn" style={{ background: "#a35cff" }} onClick={() => setShowList(true)}>
+            📋 New price list ({currentList.rows})
+          </button>
+        )}
         <input type="search" value={search} placeholder="🔎 Find a product" onChange={(e) => setSearch(e.target.value)} />
       </div>
       <div className="easy-cats">
@@ -1203,6 +1227,9 @@ function ProductEditor({ start, flag, onBack }: { start: Product | null; flag?: 
         )}
         <label>Name<input value={form.name} onChange={(e) => set({ name: e.target.value })} autoFocus={!product} /></label>
         <label>Price<input value={form.price} inputMode="decimal" placeholder="$" onChange={(e) => set({ price: e.target.value })} /></label>
+        <label>Description <span className="easy-optional">(for customers, optional)</span>
+          <textarea value={form.description} rows={3} onChange={(e) => set({ description: e.target.value })} />
+        </label>
 
         <div className="easy-label">Category</div>
         <div className="easy-choice">
@@ -1239,6 +1266,116 @@ function ProductEditor({ start, flag, onBack }: { start: Product | null; flag?: 
         )}
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// the baker's price list: one card per item, a suggested name and description
+// to change or keep, and a Save on each. The old list sits underneath.
+// ---------------------------------------------------------------------------
+function PriceLists({ current, old, onBack }: { current: ProductList; old: ProductList[]; onBack: () => void }) {
+  const [showOld, setShowOld] = useState(false);
+  const oldLeft = old.filter((l) => l.rows > 0);
+  return (
+    <div className="easy-screen">
+      <TopBar title="📋 New price list" onBack={onBack} sub />
+      <div className="easy-scroll">
+        <div className="easy-note">
+          Each item has a <b>suggested name and description</b>. Change anything you like, then press
+          <b> ✓ Save</b>. Saved items go into Products — shop only, until you switch the website on.
+        </div>
+        <PriceListItems list={current} />
+        {oldLeft.map((l) => (
+          <div key={l.name} className="easy-col" style={{ gap: 12 }}>
+            <button className="easy-btn" style={{ background: "#8a6b4f" }} onClick={() => setShowOld((o) => !o)}>
+              {showOld ? "▲ Hide the old list" : `📁 Old list · ${listLabel(l.name)} (${l.rows})`}
+            </button>
+            {showOld && <PriceListItems list={l} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PriceListItems({ list }: { list: ProductList }) {
+  const client = useQueryClient();
+  const base = useQuery({ queryKey: ["product-list", list.name], queryFn: () => api.getProductList(list.name) });
+  const [rows, setRows] = useState<ProductListRow[] | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [justSaved, setJustSaved] = useState<string | null>(null);
+  useEffect(() => {
+    if (base.data && rows === null) setRows(startingRows(base.data, loadDraft(list.name)));
+  }, [base.data, list.name, rows]);
+
+  const save = useMutation({
+    mutationFn: (row: ProductListRow) => api.importProductList([{ ...row, include: true }], true, list.name),
+    onMutate: (row) => setErrors((e) => ({ ...e, [row.baker_name]: "" })),
+    onSuccess: (r, row) => {
+      const outcome = oneSaved(r.changes[0]);
+      if (!outcome.ok) {
+        setErrors((e) => ({ ...e, [row.baker_name]: outcome.reason }));
+        return;
+      }
+      const left = (rows ?? []).filter((x) => x.baker_name !== row.baker_name);
+      saveDraft(list.name, left);
+      setRows(left);
+      setJustSaved(row.name.trim());
+      client.invalidateQueries({ queryKey: ["product-lists"] });
+      client.invalidateQueries({ queryKey: ["product-list"] });
+      client.invalidateQueries({ queryKey: ["products"] });
+      client.invalidateQueries({ queryKey: ["product-categories"] });
+      client.invalidateQueries({ queryKey: ["product-flags"] });
+    },
+    onError: (e, row) => setErrors((x) => ({ ...x, [row.baker_name]: errorText(e) })),
+  });
+
+  if (base.isError) return <p className="easy-error">{errorText(base.error)}</p>;
+  if (!rows) return <p className="easy-wait">Loading…</p>;
+  const edit = (key: string, patch: Partial<ProductListRow>) => {
+    const next = rows.map((r) => (r.baker_name === key ? { ...r, ...patch } : r));
+    setRows(next);
+    saveDraft(list.name, next);
+    setJustSaved(null);
+  };
+  return (
+    <>
+      {justSaved && <p className="easy-saved">✅ Saved “{justSaved}”. It's in Products now.</p>}
+      {rows.length === 0 && <p className="easy-wait">🎉 Everything on this list is saved.</p>}
+      <div className="easy-plist">
+        {rows.map((r) => {
+          const busy = save.isPending && save.variables?.baker_name === r.baker_name;
+          return (
+            <div key={r.baker_name} className="easy-plist-card">
+              <div className="easy-plist-top">
+                <span>{emojiFor(r.category)} {r.category ?? "Other"}</span>
+                <span className="easy-plist-baker">On the list: “{r.baker_name}”</span>
+              </div>
+              <label>Name<input value={r.name} onChange={(e) => edit(r.baker_name, { name: e.target.value })} /></label>
+              <label>Description
+                <textarea value={r.description ?? ""} rows={2} placeholder="A line for customers (optional)"
+                  onChange={(e) => edit(r.baker_name, { description: e.target.value })} />
+              </label>
+              <label>Price<input value={r.price} inputMode="decimal" placeholder="$ — type the price"
+                onChange={(e) => edit(r.baker_name, { price: e.target.value })} /></label>
+              {r.note && <div className="easy-plist-note">📝 {r.note}</div>}
+              {r.current_name && (
+                <div className="easy-plist-note">🔁 Sold now as “{r.current_name}” for ${r.current_price}. Saving updates it.</div>
+              )}
+              {errors[r.baker_name] && <p className="easy-error" style={{ margin: 0 }}>{errors[r.baker_name]}</p>}
+              <button className="easy-btn go" disabled={save.isPending}
+                onClick={() => {
+                  const why = rowProblem(r);
+                  if (why) setErrors((e) => ({ ...e, [r.baker_name]: why }));
+                  else save.mutate(r);
+                }}>
+                {busy ? "Saving…" : "✓ Save"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

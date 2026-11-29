@@ -196,6 +196,7 @@ function ProductRow({
   const [name, setName] = useState(p.name);
   const [price, setPrice] = useState(p.price);
   const [category, setCategory] = useState(p.category ?? "");
+  const [description, setDescription] = useState(p.description ?? "");
 
   const markOk = useMutation({
     mutationFn: () => api.updateProduct(p.id, { name_ok: true }),
@@ -205,13 +206,15 @@ function ProductRow({
   const save = useMutation({
     mutationFn: () => api.updateProduct(p.id, {
       name: name.trim(), price: price.trim(), category: category.trim() || null,
+      description: description.trim() || null,
     }),
     onSuccess: () => { setEditing(false); invalidate(); },
     onError: onErr,
   });
 
   const start = () => {
-    setName(p.name); setPrice(p.price); setCategory(p.category ?? ""); setEditing(true);
+    setName(p.name); setPrice(p.price); setCategory(p.category ?? ""); setDescription(p.description ?? "");
+    setEditing(true);
   };
   const validPrice = /^\d+(\.\d{1,2})?$/.test(price.trim());
 
@@ -219,7 +222,12 @@ function ProductRow({
     return (
       <tr>
         <td><PhotoCell p={p} onUpload={onUploadPhoto} onManage={onManagePhotos} uploading={uploadingId === p.id} /></td>
-        <td><input className="input" value={name} onChange={(e) => setName(e.target.value)} style={{ minWidth: 140 }} /></td>
+        <td>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} style={{ minWidth: 140, width: "100%" }} />
+          <textarea className="input" value={description} placeholder="Description (optional)" rows={2}
+            onChange={(e) => setDescription(e.target.value)}
+            style={{ minWidth: 140, width: "100%", marginTop: 4, fontSize: 13, resize: "vertical" }} />
+        </td>
         <td>
           <CategorySelect value={category} onChange={setCategory} placeholder="—" style={{ maxWidth: 160 }} />
         </td>
@@ -240,6 +248,7 @@ function ProductRow({
       <td><PhotoCell p={p} onUpload={onUploadPhoto} onManage={onManagePhotos} uploading={uploadingId === p.id} /></td>
       <td>
         {p.name}
+        {p.description && <div className="muted" style={{ fontSize: 12, maxWidth: 320 }}>{p.description}</div>}
         {flag && (
           <div className="row" style={{ gap: 6, marginTop: 4, alignItems: "center", flexWrap: "wrap" }}>
             <span className="pill" title={flag.message} style={{ background: "#fff1d6", color: "#8a4b00", fontSize: 12 }}>

@@ -30,6 +30,12 @@ def merge_categories(in_use: Iterable[str | None]) -> list[str]:
     return PRODUCT_CATEGORIES + extras
 
 
+def _description(v: str | None) -> str | None:
+    """Trimmed; a blank box means no description rather than an empty one."""
+    v = (v or "").strip()
+    return v or None
+
+
 # ---- Products ----
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -38,6 +44,9 @@ class ProductCreate(BaseModel):
     active: bool = True
     show_on_menu: bool = True
     photo_url: str | None = None
+    description: str | None = Field(default=None, max_length=1000)
+
+    _clean_description = field_validator("description")(_description)
 
 
 class ProductUpdate(BaseModel):
@@ -49,6 +58,9 @@ class ProductUpdate(BaseModel):
     photo_url: str | None = None
     # "This flagged name is fine." Renaming clears it unless sent again.
     name_ok: bool | None = None
+    description: str | None = Field(default=None, max_length=1000)
+
+    _clean_description = field_validator("description")(_description)
 
 
 class ProductPhotoOut(BaseModel):
@@ -72,6 +84,7 @@ class ProductOut(BaseModel):
     photo_url: str | None
     photos: list[ProductPhotoOut] = []
     name_ok: bool = False
+    description: str | None = None
 
 
 class ProductFlagOut(BaseModel):
@@ -98,6 +111,7 @@ class PublicProductOut(BaseModel):
     # Just the URLs — a customer needs the pictures, not our row ids. Ordered,
     # cover first, so opening a product starts on the shot from the grid.
     photos: list[str] = []
+    description: str | None = None
 
     @field_validator("photos", mode="before")
     @classmethod

@@ -10,15 +10,23 @@ export interface ProductForm {
   category: string;
   onWebsite: boolean;
   selling: boolean;
+  description: string;
 }
 
 /** A new product starts off the website: it goes on once someone has given it a photo. */
 export function blankForm(): ProductForm {
-  return { name: "", price: "", category: "", onWebsite: false, selling: true };
+  return { name: "", price: "", category: "", onWebsite: false, selling: true, description: "" };
 }
 
 export function formOf(p: Product): ProductForm {
-  return { name: p.name, price: p.price, category: p.category ?? "", onWebsite: p.show_on_menu, selling: p.active };
+  return {
+    name: p.name,
+    price: p.price,
+    category: p.category ?? "",
+    onWebsite: p.show_on_menu,
+    selling: p.active,
+    description: p.description ?? "",
+  };
 }
 
 /** What's wrong, in words for the person, or null when it can be saved. */
@@ -41,6 +49,7 @@ export function toCreate(f: ProductForm) {
     category: f.category.trim() || null,
     show_on_menu: f.onWebsite,
     active: f.selling,
+    description: f.description.trim() || null,
   };
 }
 
@@ -55,5 +64,7 @@ export function changes(p: Product, f: ProductForm): Partial<Product> {
   if (category !== (p.category ?? null)) out.category = category;
   if (f.onWebsite !== p.show_on_menu) out.show_on_menu = f.onWebsite;
   if (f.selling !== p.active) out.active = f.selling;
+  const description = f.description.trim() || null;
+  if (description !== (p.description ?? null)) out.description = description;
   return out;
 }

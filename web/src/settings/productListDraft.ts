@@ -43,7 +43,9 @@ export function startingRows(base: ProductListRow[], draft: ProductListRow[] | n
   const edits = new Map(draft.map((d) => [d.baker_name, d]));
   return base.map((b) => {
     const d = edits.get(b.baker_name);
-    return d ? { ...b, name: d.name, price: d.price, include: d.include } : b;
+    return d
+      ? { ...b, name: d.name, price: d.price, include: d.include, description: d.description ?? b.description }
+      : b;
   });
 }
 
@@ -56,7 +58,13 @@ function suggestionFor(base: ProductListRow[], row: ProductListRow): ProductList
 export function editedCount(base: ProductListRow[], rows: ProductListRow[]): number {
   return rows.filter((r) => {
     const b = suggestionFor(base, r);
-    return b && (r.name !== b.name || r.price !== b.price || r.include !== b.include);
+    return (
+      b &&
+      (r.name !== b.name ||
+        r.price !== b.price ||
+        r.include !== b.include ||
+        (r.description ?? "") !== (b.description ?? ""))
+    );
   }).length;
 }
 
@@ -85,4 +93,31 @@ export function leftAfterSave(rows: ProductListRow[], changes: ProductListChange
     const action = changes[i]?.action;
     return action !== "add" && action !== "update" && action !== "unchanged";
   });
+}
+
+/** "products_2026-11" → "November 2026". Anything else is shown as it is. */
+export function listLabel(name: string): string {
+  const m = /^products_(\d{4})-(\d{2})$/.exec(name);
+  if (!m) return name;
+  const month = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)).toLocaleString("en-US", {
+    month: "long",
+    timeZone: "UTC",
+  });
+  return `${month} ${m[1]}`;
+}
+
+/** What's wrong with one row before it's sent, in words, or null. The server
+ *  checks again; this just answers straight away on a tablet. */
+export function rowProblem(row: ProductListRow): string | null {
+  if (!row.name.trim()) return "Type a name.";
+  if (!/^\$?\s*\d+(\.\d{1,2})?$/.test(row.price.trim())) return "Type the price, like 45 or 4.50.";
+  return null;
+}
+
+/** The outcome of saving a single row: saved (added, updated or already
+ *  right — all of which take it off the list) or why it wasn't. */
+export function oneSaved(change: ProductListChange | undefined): { ok: true } | { ok: false; reason: string } {
+  if (!change) return { ok: false, reason: "Nothing came back. Try again." };
+  if (change.action === "add" || change.action === "update" || change.action === "unchanged") return { ok: true };
+  return { ok: false, reason: change.reason || "Couldn't save this one." };
 }

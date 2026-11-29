@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     false as sa_false,
     true as sa_true,
@@ -51,6 +52,13 @@ class Product(Base, TimestampMixin):
     name_ok: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=sa_false(), nullable=False
     )
+    # A sentence or two for customers and the flyer. Optional.
+    description: Mapped[str | None] = mapped_column(Text)
+    # The newest price list (a file stem in app/tools/data, e.g.
+    # "products_2026-11") this product was saved from. A newer list keeps
+    # offering a product saved from an older one, so its new price can be
+    # taken; once saved from that list it drops off. NULL = typed in by hand.
+    price_list: Mapped[str | None] = mapped_column(String(100))
 
     photos: Mapped[list["ProductPhoto"]] = relationship(
         back_populates="product",

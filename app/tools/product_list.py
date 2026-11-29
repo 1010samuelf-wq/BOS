@@ -39,6 +39,7 @@ class Row:
     category: str | None
     note: str = ""
     include: bool = True
+    description: str = ""
 
 
 @dataclass
@@ -50,11 +51,18 @@ class Change:
     old_price: Decimal | None = None
     new_price: Decimal | None = None
     reason: str = ""
+    old_description: str | None = None
 
 
 def lists() -> list[str]:
     """Names (file stems) of the bundled product lists, newest first."""
     return sorted((p.stem for p in LISTS_DIR.glob(f"{_PREFIX}*.csv")), reverse=True)
+
+
+def current() -> str | None:
+    """The list Settings opens on: the newest. The others are shown as old."""
+    names = lists()
+    return names[0] if names else None
 
 
 def list_path(name: str) -> Path | None:
@@ -72,6 +80,7 @@ def read_list(path: Path) -> list[Row]:
                 price=r["price"].strip(),
                 category=(r.get("category") or "").strip() or None,
                 note=(r.get("note") or "").strip(),
+                description=(r.get("description") or "").strip(),
             )
             for r in csv.DictReader(f)
             if r["name"].strip()
@@ -115,12 +124,40 @@ def _catalog(db: Session) -> _Catalog:
     return cat
 
 
-def remaining(db: Session, rows: list[Row]) -> list[Row]:
-    """The rows not in the catalog yet — what Settings still needs to offer.
-    Retired products count as in the catalog: they were dealt with, and are
-    brought back from the Deleted page, not re-imported."""
+def _done(p: Product, list_name: str | None) -> bool:
+    """Whether a product already settles a row of `list_name`. Retired ones
+    do: they were dealt with, and come back from the Deleted page, not a list.
+    So do ones typed in by hand (no list) and ones saved from this list or a
+    newer one. One saved from an older list doesn't: the newer list may have a
+    new price for it."""
+    return (
+        not p.active
+        or list_name is None
+        or p.price_list is None
+        or p.price_list >= list_name
+    )
+
+
+@dataclass
+class Offer:
+    row: Row
+    # The product this row would update, when it's already sold from an
+    # older list — shown so the person sees what changes.
+    product: Product | None = None
+
+
+def remaining(db: Session, rows: list[Row], list_name: str | None = None) -> list[Offer]:
+    """The rows still to do — what Settings needs to offer. A row is done once
+    a product settles it (see `_done`)."""
     cat = _catalog(db)
-    return [r for r in rows if not cat.match(r)]
+    out: list[Offer] = []
+    for r in rows:
+        matches = cat.match(r)
+        if not matches:
+            out.append(Offer(r))
+        elif not any(_done(p, list_name) for p in matches):
+            out.append(Offer(r, matches[0] if len(matches) == 1 else None))
+    return out
 
 
 def plan(db: Session, rows: list[Row]) -> list[Change]:
@@ -162,15 +199,18 @@ def plan(db: Session, rows: list[Row]) -> list[Change]:
             continue
 
         p = matches[0]
-        if p.name == name and p.price == price:
-            changes.append(Change("unchanged", row, p.id, p.name, p.price, price))
-        else:
-            changes.append(Change("update", row, p.id, p.name, p.price, price))
+        same_description = not row.description.strip() or (p.description or "") == row.description.strip()
+        action = "unchanged" if p.name == name and p.price == price and same_description else "update"
+        changes.append(Change(action, row, p.id, p.name, p.price, price, old_description=p.description))
     return changes
 
 
-def apply(db: Session, changes: list[Change]) -> None:
+def apply(db: Session, changes: list[Change], list_name: str | None = None) -> None:
+    """Write the plan. `list_name` is the list the rows came from: each product
+    saved (or found already right) is stamped with it, so that list stops
+    offering it. A product never goes back to an older list."""
     for c in changes:
+        description = c.row.description.strip() or None
         if c.action == "add":
             db.add(Product(
                 name=c.row.name.strip(),
@@ -179,11 +219,17 @@ def apply(db: Session, changes: list[Change]) -> None:
                 active=True,
                 show_on_menu=False,
                 baker_name=c.row.baker_name or None,
+                description=description,
+                price_list=list_name,
             ))
-        elif c.action == "update":
+        elif c.action in ("update", "unchanged"):
             p = db.get(Product, c.product_id)
             p.name = c.row.name.strip()
             p.price = c.new_price
             if c.row.baker_name:
                 p.baker_name = c.row.baker_name
+            if description:
+                p.description = description
+            if list_name and (p.price_list is None or p.price_list < list_name):
+                p.price_list = list_name
     db.flush()
