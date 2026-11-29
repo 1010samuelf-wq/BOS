@@ -32,6 +32,7 @@ import { matchesSearch } from "../settings/catalogView";
 import { listLabel, loadDraft, oneSaved, rowProblem, saveDraft, startingRows } from "../settings/productListDraft";
 import { brochurePages } from "../flyer/flyer";
 import FlyerPage from "../flyer/FlyerPage";
+import AiField from "../components/AiField";
 import { streamChat } from "../assistant/stream";
 import { useAuth } from "../auth/AuthContext";
 import {
@@ -1234,10 +1235,18 @@ function ProductEditor({ start, flag, onBack }: { start: Product | null; flag?: 
             </button>
           </div>
         )}
-        <label>Name<input value={form.name} onChange={(e) => set({ name: e.target.value })} autoFocus={!product} /></label>
+        <label>Name
+          <AiField field="name" big text={{ name: form.name, description: form.description, category: form.category }}
+            value={form.name} onFill={(v) => set({ name: v })}>
+            <input value={form.name} onChange={(e) => set({ name: e.target.value })} autoFocus={!product} />
+          </AiField>
+        </label>
         <label>Price<input value={form.price} inputMode="decimal" placeholder="$" onChange={(e) => set({ price: e.target.value })} /></label>
         <label>Description <span className="easy-optional">(for customers, optional)</span>
-          <textarea value={form.description} rows={3} onChange={(e) => set({ description: e.target.value })} />
+          <AiField field="description" big text={{ name: form.name, description: form.description, category: form.category }}
+            value={form.description} onFill={(v) => set({ description: v })}>
+            <textarea value={form.description} rows={3} onChange={(e) => set({ description: e.target.value })} />
+          </AiField>
         </label>
 
         <div className="easy-label">Category</div>
@@ -1360,10 +1369,18 @@ function PriceListItems({ list }: { list: ProductList }) {
                 <span>{emojiFor(r.category)} {r.category ?? "Other"}</span>
                 <span className="easy-plist-baker">On the list: “{r.baker_name}”</span>
               </div>
-              <label>Name<input value={r.name} onChange={(e) => edit(r.baker_name, { name: e.target.value })} /></label>
+              <label>Name
+                <AiField field="name" big value={r.name} onFill={(v) => edit(r.baker_name, { name: v })}
+                  text={{ name: r.name, description: r.description ?? "", category: r.category, bakerName: r.baker_name }}>
+                  <input value={r.name} onChange={(e) => edit(r.baker_name, { name: e.target.value })} />
+                </AiField>
+              </label>
               <label>Description
-                <textarea value={r.description ?? ""} rows={2} placeholder="A line for customers (optional)"
-                  onChange={(e) => edit(r.baker_name, { description: e.target.value })} />
+                <AiField field="description" big value={r.description ?? ""} onFill={(v) => edit(r.baker_name, { description: v })}
+                  text={{ name: r.name, description: r.description ?? "", category: r.category, bakerName: r.baker_name }}>
+                  <textarea value={r.description ?? ""} rows={2} placeholder="A line for customers (optional)"
+                    onChange={(e) => edit(r.baker_name, { description: e.target.value })} />
+                </AiField>
               </label>
               <label>Price<input value={r.price} inputMode="decimal" placeholder="$ — type the price"
                 onChange={(e) => edit(r.baker_name, { price: e.target.value })} /></label>

@@ -16,6 +16,7 @@ import EmployeesHours from "./EmployeesHours";
 import PhotoInbox from "../settings/PhotoInbox";
 import PriceSheetImport from "../settings/PriceSheetImport";
 import ProductListImport from "../settings/ProductListImport";
+import AiField from "../components/AiField";
 import { catalogView, type CatalogSort } from "../settings/catalogView";
 
 // Sentinel option value; no real category can collide with it because the
@@ -223,10 +224,16 @@ function ProductRow({
       <tr>
         <td><PhotoCell p={p} onUpload={onUploadPhoto} onManage={onManagePhotos} uploading={uploadingId === p.id} /></td>
         <td>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} style={{ minWidth: 140, width: "100%" }} />
-          <textarea className="input" value={description} placeholder="Description (optional)" rows={2}
-            onChange={(e) => setDescription(e.target.value)}
-            style={{ minWidth: 140, width: "100%", marginTop: 4, fontSize: 13, resize: "vertical" }} />
+          <AiField field="name" value={name} onFill={setName} text={{ name, description, category }}>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} style={{ minWidth: 240 }} />
+          </AiField>
+          <div style={{ marginTop: 4 }}>
+            <AiField field="description" value={description} onFill={setDescription} text={{ name, description, category }}>
+              <textarea className="input" value={description} placeholder="Description (optional)" rows={2}
+                onChange={(e) => setDescription(e.target.value)}
+                style={{ minWidth: 240, fontSize: 13, resize: "vertical" }} />
+            </AiField>
+          </div>
         </td>
         <td>
           <CategorySelect value={category} onChange={setCategory} placeholder="—" style={{ maxWidth: 160 }} />

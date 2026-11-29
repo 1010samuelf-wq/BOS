@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -85,6 +85,21 @@ class ProductOut(BaseModel):
     photos: list[ProductPhotoOut] = []
     name_ok: bool = False
     description: str | None = None
+
+
+class ProductPolishIn(BaseModel):
+    """The ✨ in the name / description boxes. Nothing is saved."""
+
+    field: Literal["name", "description"]
+    name: str = Field(default="", max_length=300)
+    description: str = Field(default="", max_length=1000)
+    category: str | None = Field(default=None, max_length=100)
+    baker_name: str = Field(default="", max_length=300)
+
+
+class ProductPolishOut(BaseModel):
+    name: str
+    description: str
 
 
 class ProductFlagOut(BaseModel):

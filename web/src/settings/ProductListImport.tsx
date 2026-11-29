@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 
 import { ApiRequestError } from "../api/client";
 import * as api from "../api/endpoints";
+import AiField from "../components/AiField";
 import type { ProductList, ProductListImport as ImportResult, ProductListRow } from "../api/types";
 import {
   clearDraft,
@@ -224,24 +225,32 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
                       </td>
                       <td className="muted">{r.baker_name}</td>
                       <td>
-                        <input
-                          className="input"
-                          value={r.name}
-                          onChange={(e) => edit(i, { name: e.target.value })}
-                          disabled={!r.include}
-                          aria-label={`New name for ${r.baker_name}`}
-                          style={{ minWidth: 220, width: "100%" }}
-                        />
-                        <textarea
-                          className="input"
-                          value={r.description ?? ""}
-                          placeholder="Description (optional)"
-                          rows={2}
-                          onChange={(e) => edit(i, { description: e.target.value })}
-                          disabled={!r.include}
-                          aria-label={`Description for ${r.baker_name}`}
-                          style={{ minWidth: 220, width: "100%", marginTop: 4, fontSize: 13, resize: "vertical" }}
-                        />
+                        <AiField field="name" value={r.name} onFill={(v) => edit(i, { name: v })}
+                          text={{ name: r.name, description: r.description ?? "", category: r.category, bakerName: r.baker_name }}>
+                          <input
+                            className="input"
+                            value={r.name}
+                            onChange={(e) => edit(i, { name: e.target.value })}
+                            disabled={!r.include}
+                            aria-label={`New name for ${r.baker_name}`}
+                            style={{ minWidth: 260 }}
+                          />
+                        </AiField>
+                        <div style={{ marginTop: 4 }}>
+                          <AiField field="description" value={r.description ?? ""} onFill={(v) => edit(i, { description: v })}
+                            text={{ name: r.name, description: r.description ?? "", category: r.category, bakerName: r.baker_name }}>
+                            <textarea
+                              className="input"
+                              value={r.description ?? ""}
+                              placeholder="Description (optional)"
+                              rows={2}
+                              onChange={(e) => edit(i, { description: e.target.value })}
+                              disabled={!r.include}
+                              aria-label={`Description for ${r.baker_name}`}
+                              style={{ minWidth: 260, fontSize: 13, resize: "vertical" }}
+                            />
+                          </AiField>
+                        </div>
                         {r.current_name && (
                           <div className="muted" style={{ fontSize: 12 }}>
                             Sold now as "{r.current_name}" ${r.current_price} — saving updates it.

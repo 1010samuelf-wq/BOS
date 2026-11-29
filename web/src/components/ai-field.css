@@ -1,0 +1,32 @@
+/* ✨ inside a name / description box: top-right of a one-line box,
+   bottom-right of a text area. Room is made inside the box for it. */
+.ai-field { position: relative; display: block; width: 100%; }
+.ai-field > input, .ai-field > textarea { width: 100%; box-sizing: border-box; }
+.ai-field.ai-name > input { padding-right: 150px; }
+.ai-field.ai-description > textarea { padding-bottom: 40px; }
+
+.ai-actions { position: absolute; right: 6px; display: flex; gap: 6px; align-items: center; }
+.ai-name .ai-actions { top: 50%; transform: translateY(-50%); }
+.ai-description .ai-actions { bottom: 8px; }
+/* An error line under the box mustn't move the buttons. */
+.ai-name:has(.ai-error) .ai-actions { top: calc(50% - 9px); }
+.ai-description:has(.ai-error) .ai-actions { bottom: 28px; }
+
+.ai-btn, .ai-undo {
+  border: none; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  font: 700 12px/1 system-ui, sans-serif; padding: 6px 10px;
+}
+.ai-btn { background: linear-gradient(135deg, #a35cff, #ff7a59); color: #fff; box-shadow: 0 2px 6px rgba(163, 92, 255, .35); }
+.ai-btn:disabled { opacity: .7; cursor: progress; }
+.ai-undo { background: #f1ece6; color: #5c4a3e; }
+.ai-error { color: #b3261e; font-size: 12px; font-weight: 600; margin-top: 3px; }
+
+/* the easy app: big enough for a thumb */
+.ai-field.ai-big.ai-name > input { padding-right: 230px; }
+.ai-field.ai-big.ai-description > textarea { padding-bottom: 62px; }
+.ai-big .ai-actions { right: 10px; gap: 8px; }
+.ai-big.ai-description .ai-actions { bottom: 12px; }
+.ai-big .ai-btn, .ai-big .ai-undo { font-size: 18px; padding: 10px 16px; }
+.ai-big .ai-error { font-size: 17px; }
+.ai-big.ai-name:has(.ai-error) .ai-actions { top: calc(50% - 12px); }
+.ai-big.ai-description:has(.ai-error) .ai-actions { bottom: 40px; }

@@ -58,6 +58,13 @@ export interface Product {
   description?: string | null;
 }
 /** A product on sale whose name needs a look: a double of another, or a number in it. */
+export interface PolishRequest {
+  field: "name" | "description";
+  name: string;
+  description: string;
+  category?: string | null;
+  baker_name?: string;
+}
 export interface ProductFlag {
   product_id: number;
   name: string;

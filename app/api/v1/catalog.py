@@ -29,12 +29,14 @@ from app.schemas.catalog import (
     ProductCreate,
     ProductFlagOut,
     ProductOut,
+    ProductPolishIn,
+    ProductPolishOut,
     ProductUpdate,
     RecipeCreate,
     RecipeOut,
     merge_categories,
 )
-from app.services import product_flags
+from app.services import product_flags, product_writer
 from app.services import photos as photos_service
 from app.services import product_photos
 from app.services import trash as trash_service
@@ -110,6 +112,23 @@ def list_product_categories(
         select(Product.category).distinct().where(Product.category.is_not(None))
     ).scalars().all()
     return merge_categories(rows)
+
+
+@router.post("/products/polish", response_model=ProductPolishOut)
+def polish_product_text(
+    payload: ProductPolishIn,
+    _: User = Depends(require_section("settings")),
+):
+    """✨ Polish a product's name, or polish / write its description. Returns
+    the text for the box; the person still saves the product themselves."""
+    if payload.field == "name" and not (payload.name.strip() or payload.baker_name.strip()):
+        raise bad_request("Type a name first, then tap ✨.", code="nothing_to_polish")
+    if payload.field == "description" and not (payload.name.strip() or payload.description.strip()):
+        raise bad_request("Type the product's name first, then tap ✨.", code="nothing_to_polish")
+    return product_writer.polish(
+        field=payload.field, name=payload.name, description=payload.description,
+        category=payload.category, baker_name=payload.baker_name,
+    )
 
 
 @router.get("/products/flags", response_model=list[ProductFlagOut])

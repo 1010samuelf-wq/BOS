@@ -6,6 +6,7 @@
 import { api, downloadCsv, openPdf, uploadFile } from "./client";
 import type {
   BusinessProfile,
+  PolishRequest,
   Company,
   CompanyDetail,
   CompanyType,
@@ -175,6 +176,10 @@ export const listProductsByCategory = (category: string) =>
 export const listCategories = () => api<string[]>("/products/categories");
 /** Doubles and names with a number in them (GET /products/flags). */
 export const listProductFlags = () => api<ProductFlag[]>("/products/flags");
+// ✨ in the name / description boxes: Claude's polished text for one field.
+// Nothing is saved; the screen puts it in the box.
+export const polishProduct = (body: PolishRequest) =>
+  api<{ name: string; description: string }>("/products/polish", { method: "POST", body });
 export const createProduct = (body: { name: string; price: string; category?: string | null; photo_url?: string | null; description?: string | null }) =>
   api<Product>("/products", { method: "POST", body });
 export const updateProduct = (id: number, body: Partial<Product>) =>
