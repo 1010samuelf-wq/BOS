@@ -7,7 +7,7 @@ person sent back. So `plan` and `apply` work on rows passed in, not on the file.
 
 A row matches an existing product by its new name, by the baker's name the
 product was saved from (`Product.baker_name`), or by a product typed in under
-the baker's name (all ignoring case and spacing). A match is renamed/re-priced rather than added
+the baker's name (all compared the way the double-checker compares names). A match is renamed/re-priced rather than added
 again, so importing twice — or after typing the baker's name in by hand — never
 makes duplicates. New products are sellable at once (active) but kept off the
 public website (show_on_menu False) until someone has looked at them and added
@@ -25,7 +25,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Product
-from app.tools.ingredient_prices import normalise
+from app.services.product_flags import name_key
+
+
+def normalise(name: str) -> str:
+    """The key two names share if they're the same product: the one the
+    double-checker uses, so case, spacing, punctuation (an iPad's curly ” for
+    a typed "), "&"/"and" and plurals don't make a second product."""
+    return name_key(name)
 
 LISTS_DIR = Path(__file__).resolve().parent / "data"
 _PREFIX = "products_"
@@ -107,8 +114,9 @@ class _Catalog:
         catalog; otherwise the baker's name finds one saved from this list
         under a nicer name, or one typed in by hand before it had one."""
         baker = normalise(row.baker_name) if row.baker_name else ""
+        name = normalise(row.name)
         return (
-            self.by_name.get(normalise(row.name.strip()))
+            (self.by_name.get(name) if name else None)
             or (self.by_baker.get(baker) if baker else None)
             or (self.by_name.get(baker) if baker else None)
             or []
@@ -118,9 +126,10 @@ class _Catalog:
 def _catalog(db: Session) -> _Catalog:
     cat = _Catalog({}, {})
     for p in db.execute(select(Product)).scalars():
-        cat.by_name.setdefault(normalise(p.name), []).append(p)
-        if p.baker_name:
-            cat.by_baker.setdefault(normalise(p.baker_name), []).append(p)
+        if key := normalise(p.name):
+            cat.by_name.setdefault(key, []).append(p)
+        if p.baker_name and (key := normalise(p.baker_name)):
+            cat.by_baker.setdefault(key, []).append(p)
     return cat
 
 

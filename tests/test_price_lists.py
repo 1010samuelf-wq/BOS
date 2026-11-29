@@ -140,3 +140,14 @@ def test_the_website_shows_the_description(client):
     r = client.post("/api/v1/products", json={"name": "Tart", "price": "75", "description": "Crisp."})
     assert r.status_code == 201
     assert client.get("/api/v1/public/products").json()[0]["description"] == "Crisp."
+
+
+def test_a_name_typed_on_an_ipad_updates_the_product_instead_of_doubling_it(client, make_product):
+    """An iPad types a curly ” for ", and a name may differ only by a plural:
+    the double-checker calls those the same product, so saving must too."""
+    old = make_product(name='8" Round carrot cake', price="110.00")
+    row = _row(_rows(client, NEW), '8" round carrot')
+    row["name"] = "8” Round Carrot Cakes"
+    body = _save(client, [row], NEW)
+    assert [(c["action"], c["product_id"]) for c in body["changes"]] == [("update", old["id"])]
+    assert list(_products(client)) == ["8” Round Carrot Cakes"]
