@@ -134,16 +134,16 @@ def _catalog(db: Session) -> _Catalog:
 
 
 def _done(p: Product, list_name: str | None) -> bool:
-    """Whether a product already settles a row of `list_name`. Retired ones
-    do: they were dealt with, and come back from the Deleted page, not a list.
-    So do ones typed in by hand (no list) and ones saved from this list or a
-    newer one. One saved from an older list doesn't: the newer list may have a
-    new price for it."""
+    """Whether a product already settles a row of `list_name`: it was saved
+    from this list or a newer one. Retired ones do too: they were dealt with,
+    and come back from the Deleted page, not a list. One typed in by hand (no
+    list) or saved from an older list doesn't — the list may have a new price
+    and description for it, so the row stays, showing what's sold now, and
+    saving it updates that product."""
     return (
         not p.active
         or list_name is None
-        or p.price_list is None
-        or p.price_list >= list_name
+        or (p.price_list is not None and p.price_list >= list_name)
     )
 
 

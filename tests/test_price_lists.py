@@ -151,3 +151,16 @@ def test_a_name_typed_on_an_ipad_updates_the_product_instead_of_doubling_it(clie
     body = _save(client, [row], NEW)
     assert [(c["action"], c["product_id"]) for c in body["changes"]] == [("update", old["id"])]
     assert list(_products(client)) == ["8” Round Carrot Cakes"]
+
+
+def test_the_new_list_offers_a_product_typed_in_by_hand_with_its_new_price(client, make_product):
+    old = make_product(name="Lemon", price="100.00")
+    row = _row(_rows(client, NEW), "Lemon")
+    assert (row["current_id"], row["current_name"]) == (old["id"], "Lemon")
+    assert next(l["rows"] for l in client.get(URL).json() if l["name"] == NEW) == 58
+
+    _save(client, [row], NEW)
+    saved = _products(client)
+    assert list(saved) == ["Lemon Cake"] and saved["Lemon Cake"]["id"] == old["id"]
+    assert Decimal(saved["Lemon Cake"]["price"]) == Decimal("95")
+    assert "Lemon" not in {r["baker_name"] for r in _rows(client, NEW)}

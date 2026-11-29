@@ -11,7 +11,7 @@ def _rows(client):
 
 
 def _import(client, rows, apply=False):
-    r = client.post(f"{URL}/import", json={"rows": rows, "apply": apply})
+    r = client.post(f"{URL}/import", json={"rows": rows, "apply": apply, "list": LIST})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -137,9 +137,14 @@ def test_saving_everything_empties_the_list(client):
     assert _rows(client) == [] and _count(client) == 0
 
 
-def test_a_product_typed_in_by_hand_takes_its_row_off_the_list(client, make_product):
-    make_product(name="rum BALLS", price="40.00")
-    assert "Rum balls" not in {r["baker_name"] for r in _rows(client)}
+def test_a_product_typed_in_by_hand_stays_on_the_list_to_be_updated(client, make_product):
+    """Already sold, but not from this list: the row stays, saying what's sold
+    now, so the list's price can be taken. Saving updates it, no second one."""
+    old = make_product(name="rum BALLS", price="40.00")
+    rum = next(r for r in _rows(client) if r["baker_name"] == "Rum balls")
+    assert (rum["current_id"], rum["current_name"]) == (old["id"], "rum BALLS")
+    _import(client, [rum], apply=True)
+    assert list(_products(client)) == [rum["name"]]
 
 
 def test_a_retired_product_still_counts_as_done(client):
