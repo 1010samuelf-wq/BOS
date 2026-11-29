@@ -17,6 +17,7 @@ import * as api from "../api/endpoints";
 import type {
   AssistantProposal,
   Company,
+  InboxPhoto,
   Order,
   Product,
   ProductFlag,
@@ -48,7 +49,9 @@ import {
 } from "./cart";
 import { customersByOwed, parseAmount, recentEntries, unpaidBills, vendorsByOwed } from "./books";
 import { blankForm, changes, formOf, formProblem, toCreate, type ProductForm } from "./products";
+import { ALL, NO_PHOTO, isFull, matchList, nextPhoto, withoutPhoto } from "./photos";
 import { orderFromScan, type OrderStart } from "./scanned";
+import { uploadBatch, type BatchResult } from "../settings/photoInbox";
 import { dayLabel, groupByDay, timeOf } from "./upcoming";
 
 type Screen = "home" | "order" | "today" | "books" | "scan" | "products" | "ask";
@@ -1027,11 +1030,14 @@ function Products({ onBack }: { onBack: () => void }) {
   const [editing, setEditing] = useState<Product | "new" | null>(null);
   const [showFlyer, setShowFlyer] = useState(false);
   const [showList, setShowList] = useState(false);
+  const [showPhotos, setShowPhotos] = useState(false);
+  const inbox = useQuery({ queryKey: ["photo-inbox"], queryFn: api.listInboxPhotos });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
 
   const flags = new Map((flagged.data ?? []).map((f) => [f.product_id, f]));
   if (showFlyer) return <Brochure onBack={() => setShowFlyer(false)} />;
+  if (showPhotos) return <PhotoInbox onBack={() => setShowPhotos(false)} />;
   const allLists = lists.data ?? [];
   const currentList = allLists.find((l) => l.current) ?? allLists[0];
   if (showList && currentList) {
@@ -1059,6 +1065,9 @@ function Products({ onBack }: { onBack: () => void }) {
       <div className="easy-search">
         <button className="easy-btn go" onClick={() => setEditing("new")}>➕ New product</button>
         <button className="easy-btn" style={{ background: "#8a6b4f" }} onClick={() => setShowFlyer(true)}>📰 Flyer</button>
+        <button className="easy-btn" style={{ background: "#14b8c4" }} onClick={() => setShowPhotos(true)}>
+          🖼 Photos{inbox.data && inbox.data.length > 0 ? ` (${inbox.data.length} to match)` : ""}
+        </button>
         {currentList && currentList.rows > 0 && (
           <button className="easy-btn" style={{ background: "#a35cff" }} onClick={() => setShowList(true)}>
             📋 New price list ({currentList.rows})
@@ -1376,6 +1385,191 @@ function PriceListItems({ list }: { list: ProductList }) {
         })}
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// photos: upload a pile of pictures, then say which product each one is,
+// one photo at a time. The same inbox as the dashboard's Settings → Photo inbox.
+// ---------------------------------------------------------------------------
+function PhotoInbox({ onBack }: { onBack: () => void }) {
+  const client = useQueryClient();
+  const inbox = useQuery({ queryKey: ["photo-inbox"], queryFn: api.listInboxPhotos });
+  const products = useQuery({ queryKey: ["products", true], queryFn: () => api.listProducts(true) });
+  const camera = useRef<HTMLInputElement>(null);
+  const library = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batch, setBatch] = useState<BatchResult | null>(null);
+  const [matching, setMatching] = useState<InboxPhoto | null>(null);
+  const [allDone, setAllDone] = useState(false);
+
+  const refresh = () => {
+    client.invalidateQueries({ queryKey: ["photo-inbox"] });
+    client.invalidateQueries({ queryKey: ["products"] });
+  };
+  const pick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+    setBatch(null);
+    setAllDone(false);
+    const result = await uploadBatch(files, api.uploadInboxPhoto, (done, total) => {
+      setProgress({ done, total });
+      if (done > 0) client.invalidateQueries({ queryKey: ["photo-inbox"] });
+    });
+    setProgress(null);
+    setBatch(result);
+    refresh();
+  };
+
+  const photos = inbox.data ?? [];
+  if (matching) {
+    return (
+      <MatchPhoto
+        photo={matching}
+        left={photos.length}
+        products={products.data ?? []}
+        onBack={() => setMatching(null)}
+        onDone={(id) => {
+          const next = nextPhoto(photos, id);
+          // Off the list straight away, so the count is right before the refetch lands.
+          client.setQueryData<InboxPhoto[]>(["photo-inbox"], (old) => old?.filter((p) => p.id !== id));
+          refresh();
+          setMatching(next);
+          if (!next) setAllDone(true);
+        }}
+      />
+    );
+  }
+  const uploading = progress !== null;
+  return (
+    <div className="easy-screen">
+      <TopBar title="🖼 Photos" onBack={onBack} sub />
+      <div className="easy-scroll">
+        <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={pick} />
+        <input ref={library} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={pick} />
+        <div className="easy-row">
+          <button className="easy-btn big-photo" style={{ background: "#14b8c4" }} disabled={uploading} onClick={() => camera.current?.click()}>
+            📷 Take a photo
+          </button>
+          <button className="easy-btn big-photo" style={{ background: "#8a6b4f" }} disabled={uploading} onClick={() => library.current?.click()}>
+            🖼 Choose photos
+          </button>
+        </div>
+        {uploading && <p className="easy-wait" style={{ margin: 0 }}>⏳ Sending {progress.done} of {progress.total}…</p>}
+        {batch && batch.uploaded > 0 && (
+          <p className="easy-saved">✅ {batch.uploaded} photo{batch.uploaded === 1 ? "" : "s"} added. Now tap each one to say what it is.</p>
+        )}
+        {batch && batch.failed.length > 0 && (
+          <p className="easy-error" style={{ margin: 0 }}>
+            {batch.failed.length} didn't send: {batch.failed.map((f) => f.message).join(" · ")}
+          </p>
+        )}
+        {allDone && photos.length === 0 && <p className="easy-saved">🎉 Every photo is matched to a product.</p>}
+
+        <h2 className="easy-h2">
+          {photos.length > 0 ? `👇 ${photos.length} photo${photos.length === 1 ? "" : "s"} to match — tap one` : "Nothing waiting"}
+        </h2>
+        {inbox.isError && <p className="easy-error">{errorText(inbox.error)}</p>}
+        {inbox.isLoading && <p className="easy-wait">Loading…</p>}
+        {inbox.data && photos.length === 0 && (
+          <p className="easy-wait" style={{ margin: 0 }}>Take or choose photos above. They wait here until you say which product each one is.</p>
+        )}
+        <div className="easy-inbox">
+          {photos.map((ph) => (
+            <button key={ph.id} className="easy-inbox-photo" onClick={() => setMatching(ph)}>
+              <img src={ph.url} alt="" loading="lazy" />
+              <span>Tap to match</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MatchPhoto({ photo, left, products, onBack, onDone }: {
+  photo: InboxPhoto;
+  left: number;
+  products: Product[];
+  onBack: () => void;
+  onDone: (id: number) => void;
+}) {
+  const [filter, setFilter] = useState<string>(() => (withoutPhoto(products) > 0 ? NO_PHOTO : ALL));
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<Product | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
+  // A new photo starts fresh: nothing picked, nothing typed.
+  useEffect(() => { setPicked(null); setSearch(""); setProblem(null); }, [photo.id]);
+
+  const assign = useMutation({
+    mutationFn: (p: Product) => api.assignInboxPhoto(photo.id, p.id),
+    onSuccess: (p) => { setAdded(p.name); onDone(photo.id); },
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const discard = useMutation({
+    mutationFn: () => api.discardInboxPhoto(photo.id),
+    onSuccess: () => { setAdded(null); onDone(photo.id); },
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const busy = assign.isPending || discard.isPending;
+  const categories = [...new Set(products.map((p) => p.category ?? "Other"))].sort();
+  const shown = matchList(products, filter, search);
+  const missing = withoutPhoto(products);
+
+  return (
+    <div className="easy-screen">
+      <TopBar title={`Which product is this?${left > 1 ? ` · ${left} left` : ""}`} onBack={onBack} sub />
+      <div className="easy-match">
+        <div className="easy-match-photo">
+          {added && <p className="easy-saved">✅ Added to {added}</p>}
+          <a href={photo.url} target="_blank" rel="noreferrer"><img src={photo.url} alt="The photo to match" /></a>
+          {picked ? (
+            <button className="easy-btn go easy-match-yes" disabled={busy} onClick={() => assign.mutate(picked)}>
+              {assign.isPending ? "Saving…" : <>✓ Yes, it's<br /><b>{picked.name}</b></>}
+            </button>
+          ) : (
+            <p className="easy-match-hint">👉 Tap the product in this photo</p>
+          )}
+          {problem && <p className="easy-error" style={{ margin: 0 }}>{problem}</p>}
+          <div className="easy-row" style={{ justifyContent: "center", marginTop: "auto" }}>
+            <TwoTap label="🗑 Not a product photo? Throw away" confirm="Tap again to throw it away" color="#b58b7a"
+              disabled={busy} onConfirm={() => discard.mutate()} />
+          </div>
+        </div>
+        <div className="easy-match-pick">
+          <input type="search" className="easy-match-search" value={search} placeholder="🔎 Type the product name"
+            onChange={(e) => setSearch(e.target.value)} />
+          <div className="easy-cats" style={{ padding: 0, flexWrap: "wrap" }}>
+            {missing > 0 && (
+              <Choice on={filter === NO_PHOTO} onClick={() => setFilter(NO_PHOTO)}>📷 No photo yet ({missing})</Choice>
+            )}
+            <Choice on={filter === ALL} onClick={() => setFilter(ALL)}>⭐ Everything</Choice>
+            {categories.map((c) => (
+              <Choice key={c} on={filter === c} onClick={() => setFilter(c)}>{emojiFor(c)} {c}</Choice>
+            ))}
+          </div>
+          {shown.length === 0 && <p className="easy-wait">Nothing found. Try ⭐ Everything.</p>}
+          <div className="easy-match-grid">
+            {shown.map((p) => {
+              const full = isFull(p);
+              return (
+                <button key={p.id} disabled={full || busy}
+                  className={`easy-product easy-product-main${picked?.id === p.id ? " picked" : ""}`}
+                  onClick={() => setPicked(p)}>
+                  <ProductPicture p={p} size={90} />
+                  <span className="easy-product-name">{p.name}</span>
+                  <span className="easy-badge">
+                    {full ? "Full (8 photos)" : p.photos.length === 0 ? "📷 No photo yet" : `${p.photos.length} photo${p.photos.length === 1 ? "" : "s"}`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

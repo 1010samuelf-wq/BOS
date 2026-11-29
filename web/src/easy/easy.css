@@ -203,3 +203,29 @@ input { font: inherit; }
   .easy-screen, .easy-scroll { height: auto !important; overflow: visible !important; display: block !important; padding: 0 !important; }
   body { background: #fff; }
 }
+
+/* photos: upload, then match one at a time */
+.easy-btn.big-photo { flex: 1; min-width: 260px; min-height: 120px; font-size: 32px; border-radius: 28px; }
+.easy-h2 { font-size: 28px; margin: 8px 0 0; }
+.easy-inbox { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; grid-auto-rows: max-content; }
+.easy-inbox-photo { background: #fff; border-radius: 24px; box-shadow: 0 4px 0 #ecdccd; padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; font-size: 20px; font-weight: 800; color: #14b8c4; }
+.easy-inbox-photo img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 16px; background: #fff0e3; }
+.easy-match { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 36%) 1fr; gap: 20px; padding: 16px 20px; }
+.easy-match-photo { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.easy-match-photo img { width: 100%; max-height: 46vh; object-fit: contain; border-radius: 24px; background: #fff; box-shadow: 0 4px 0 #ecdccd; display: block; }
+.easy-match-yes { min-height: 110px; font-size: 26px; line-height: 1.25; }
+.easy-match-yes b { font-size: 30px; }
+.easy-match-hint { margin: 0; font-size: 26px; font-weight: 800; text-align: center; background: #fff8e1; border: 3px dashed #ffb020; border-radius: 20px; padding: 22px 12px; }
+.easy-match-pick { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.easy-match-search { font-size: 24px; padding: 14px 18px; border-radius: 18px; border: 3px solid #e6d8cb; background: #fff; }
+.easy-match-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; grid-auto-rows: max-content; }
+.easy-match-grid .easy-product:disabled { opacity: .45; }
+.easy-match-grid .easy-product.picked { border-color: #2bb673; background: #e9f8f0; }
+@media (max-width: 900px) {
+  .easy-match { grid-template-columns: 1fr; overflow-y: auto; }
+  .easy-match-pick, .easy-match-photo { overflow: visible; }
+  .easy-match-photo img { max-height: 36vh; }
+  /* Upright, the products are below the photo: keep the Yes button in reach. */
+  .easy-match { padding-bottom: 150px; }
+  .easy-match-yes { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 5; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+}
