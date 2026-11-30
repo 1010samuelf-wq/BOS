@@ -164,3 +164,56 @@ def test_the_new_list_offers_a_product_typed_in_by_hand_with_its_new_price(clien
     assert list(saved) == ["Lemon Cake"] and saved["Lemon Cake"]["id"] == old["id"]
     assert Decimal(saved["Lemon Cake"]["price"]) == Decimal("95")
     assert "Lemon" not in {r["baker_name"] for r in _rows(client, NEW)}
+
+
+# ---------------------------------------------------------------------------
+# doubles, and the 🧹 clean-up of old products
+# ---------------------------------------------------------------------------
+def test_a_retired_double_does_not_block_saving(client, make_product):
+    sold = make_product(name="Lemon Cake", price="100.00")
+    retired = make_product(name="lemon cake", price="90.00")
+    assert client.put(f"/api/v1/products/{retired['id']}", json={"active": False}).status_code == 200
+    row = _row(_rows(client, NEW), "Lemon")
+    body = _save(client, [row], NEW)
+    assert [(c["action"], c["product_id"]) for c in body["changes"]] == [("update", sold["id"])]
+
+
+def test_a_real_double_is_named_so_it_can_be_removed(client, make_product):
+    make_product(name="Lemon Cake", price="100.00")
+    make_product(name="Lemon Cakes", price="90.00")
+    body = _save(client, [_row(_rows(client, NEW), "Lemon")], NEW)
+    reason = body["changes"][0]["reason"]
+    assert body["changes"][0]["action"] == "skip"
+    assert '"Lemon Cake" ($100.00)' in reason and '"Lemon Cakes" ($90.00)' in reason and "To check" in reason
+
+
+def _not_on_list(client):
+    r = client.get(f"{URL}/{NEW}/not-on-list")
+    assert r.status_code == 200, r.text
+    return [p["name"] for p in r.json()]
+
+
+def test_old_products_are_the_ones_not_from_the_new_list_and_not_waiting_on_it(client, make_product):
+    make_product(name="Honey Cake", price="28.00")          # never on the new list: old
+    waiting = make_product(name="Lemon Cake", price="100.00")  # the new list still offers it: not old yet
+    _save(client, [_row(_rows(client, OLD), "Rum balls")], OLD)  # from the old list, not on the new: old
+    _save(client, [_row(_rows(client, NEW), "Cake in a cup")], NEW)  # saved today: kept
+    retired = make_product(name="Babka", price="20.00")
+    client.put(f"/api/v1/products/{retired['id']}", json={"active": False})  # already off sale
+
+    old = _not_on_list(client)
+    assert "Honey Cake" in old
+    assert any("Rum" in n for n in old)
+    assert "Lemon Cake" not in old and "Mini Cake Cups" not in old and "Babka" not in old
+
+    # Once the waiting one is saved from the new list it's kept too.
+    _save(client, [_row(_rows(client, NEW), "Lemon")], NEW)
+    assert "Lemon Cake" not in _not_on_list(client)
+    assert client.get(f"/api/v1/products").json()[0]["id"]  # catalog still reads
+    assert waiting["id"] in {p["id"] for p in client.get("/api/v1/products?active=true").json()}
+
+
+def test_not_on_list_needs_a_real_list_and_the_settings_section(client, make_user):
+    assert client.get(f"{URL}/nope/not-on-list").status_code == 404
+    _, _, cashier = make_user("Cashier Cass", "cashier")
+    assert cashier.get(f"{URL}/{NEW}/not-on-list").status_code == 403

@@ -228,6 +228,9 @@ export const updateIngredient = (id: number, body: Partial<Ingredient>) =>
 export const listProductLists = () => api<ProductList[]>("/product-lists");
 export const getProductList = (name: string) =>
   api<ProductListRow[]>(`/product-lists/${encodeURIComponent(name)}`);
+// On sale but not from this list and not waiting on it: the old ones.
+export const listNotOnList = (name: string) =>
+  api<Product[]>(`/product-lists/${encodeURIComponent(name)}/not-on-list`);
 export const importProductList = (rows: ProductListRow[], apply: boolean, list?: string) =>
   api<ProductListImport>("/product-lists/import", { method: "POST", body: { rows, apply, list } });
 // Supplier price sheets shipped with the app: preview, then apply.

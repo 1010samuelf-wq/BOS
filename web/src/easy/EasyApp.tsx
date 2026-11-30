@@ -1032,15 +1032,24 @@ function Products({ onBack }: { onBack: () => void }) {
   const [showFlyer, setShowFlyer] = useState(false);
   const [showList, setShowList] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
+  const [showOld, setShowOld] = useState(false);
   const inbox = useQuery({ queryKey: ["photo-inbox"], queryFn: api.listInboxPhotos });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
 
+  const allLists = lists.data ?? [];
+  const currentList = allLists.find((l) => l.current) ?? allLists[0];
+  const oldOnes = useQuery({
+    // Under "products", so every product change refreshes it too.
+    queryKey: ["products", "not-on-list", currentList?.name],
+    queryFn: () => api.listNotOnList(currentList!.name),
+    enabled: !!currentList,
+  });
+
   const flags = new Map((flagged.data ?? []).map((f) => [f.product_id, f]));
   if (showFlyer) return <Brochure onBack={() => setShowFlyer(false)} />;
   if (showPhotos) return <PhotoInbox onBack={() => setShowPhotos(false)} />;
-  const allLists = lists.data ?? [];
-  const currentList = allLists.find((l) => l.current) ?? allLists[0];
+  if (showOld && currentList) return <OldProducts list={currentList.name} onBack={() => setShowOld(false)} />;
   if (showList && currentList) {
     return <PriceLists current={currentList} old={allLists.filter((l) => l !== currentList)} onBack={() => setShowList(false)} />;
   }
@@ -1069,6 +1078,11 @@ function Products({ onBack }: { onBack: () => void }) {
         <button className="easy-btn" style={{ background: "#14b8c4" }} onClick={() => setShowPhotos(true)}>
           🖼 Photos{inbox.data && inbox.data.length > 0 ? ` (${inbox.data.length} to match)` : ""}
         </button>
+        {oldOnes.data && oldOnes.data.length > 0 && (
+          <button className="easy-btn" style={{ background: "#6b5d52" }} onClick={() => setShowOld(true)}>
+            🧹 Old products ({oldOnes.data.length})
+          </button>
+        )}
         {currentList && currentList.rows > 0 && (
           <button className="easy-btn" style={{ background: "#a35cff" }} onClick={() => setShowList(true)}>
             📋 New price list ({currentList.rows})
@@ -1402,6 +1416,90 @@ function PriceListItems({ list }: { list: ProductList }) {
         })}
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 🧹 old products: on sale, but not from the new price list (and not waiting
+// on it). Tap any still sold to keep it; the rest go off sale together. Off
+// sale, not deleted: each can come back from the dashboard's Deleted page.
+// ---------------------------------------------------------------------------
+function OldProducts({ list, onBack }: { list: string; onBack: () => void }) {
+  const client = useQueryClient();
+  const old = useQuery({ queryKey: ["products", "not-on-list", list], queryFn: () => api.listNotOnList(list) });
+  const [keep, setKeep] = useState<Set<number>>(new Set());
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [result, setResult] = useState<{ off: number; failed: string[] } | null>(null);
+
+  const all = old.data ?? [];
+  const going = all.filter((p) => !keep.has(p.id));
+  const toggle = (id: number) => setKeep((k) => { const n = new Set(k); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const takeOff = async () => {
+    const failed: string[] = [];
+    let done = 0;
+    setProgress({ done, total: going.length });
+    for (const p of going) {
+      try { await api.updateProduct(p.id, { active: false }); } catch { failed.push(p.name); }
+      done += 1;
+      setProgress({ done, total: going.length });
+    }
+    setProgress(null);
+    setResult({ off: going.length - failed.length, failed });
+    client.invalidateQueries({ queryKey: ["products"] });
+    client.invalidateQueries({ queryKey: ["product-flags"] });
+    client.invalidateQueries({ queryKey: ["product-lists"] });
+  };
+
+  if (result) {
+    return (
+      <div className="easy-done">
+        <div className="easy-big-icon">🧹</div>
+        <h1>{result.off} taken off sale</h1>
+        <p>They're on the dashboard's Deleted page, under Retired products, if you need one back.</p>
+        {result.failed.length > 0 && <p className="easy-error">Couldn't change: {result.failed.join(", ")}</p>}
+        <button className="easy-btn" style={{ background: "#4f8cff" }} onClick={onBack}>← Back to products</button>
+      </div>
+    );
+  }
+  return (
+    <div className="easy-screen">
+      <TopBar title="🧹 Old products" onBack={onBack} sub />
+      <div className="easy-scroll">
+        <div className="easy-note">
+          These are on sale but <b>not on the new price list</b>. Tap any you <b>still sell</b> to keep it ✋.
+          Then take the rest off sale. Products saved from the new list are not here — they stay.
+        </div>
+        {old.isError && <p className="easy-error">{errorText(old.error)}</p>}
+        {old.isLoading && <p className="easy-wait">Loading…</p>}
+        {old.data && all.length === 0 && <p className="easy-wait">🎉 Nothing old left. Every product is from the new list.</p>}
+        <div className="easy-match-grid">
+          {all.map((p) => {
+            const kept = keep.has(p.id);
+            return (
+              <button key={p.id} className={`easy-product easy-product-main${kept ? " picked" : " going"}`}
+                disabled={!!progress} onClick={() => toggle(p.id)}>
+                <ProductPicture p={p} size={90} />
+                <span className="easy-product-name">{p.name}</span>
+                <span className="easy-price">${p.price}</span>
+                <span className="easy-badge">{kept ? "✋ Keep" : "Goes off sale"}</span>
+              </button>
+            );
+          })}
+        </div>
+        {all.length > 0 && (
+          <div className="easy-old-bar">
+            {progress ? (
+              <p className="easy-wait" style={{ margin: 0 }}>⏳ Taking off {progress.done} of {progress.total}…</p>
+            ) : going.length > 0 ? (
+              <TwoTap label={`🧹 Take ${going.length} off sale`} confirm={`Tap again: ${going.length} go off sale`}
+                color="#e5484d" onConfirm={() => void takeOff()} />
+            ) : (
+              <p className="easy-wait" style={{ margin: 0 }}>You're keeping them all.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

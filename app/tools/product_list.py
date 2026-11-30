@@ -133,6 +133,25 @@ def _catalog(db: Session) -> _Catalog:
     return cat
 
 
+def _live(matches: list[Product]) -> list[Product]:
+    """When a name matches several products, the ones on sale are the real
+    candidates: a retired double mustn't block saving the one that's sold."""
+    on_sale = [m for m in matches if m.active]
+    return on_sale or matches
+
+
+def not_on_list(db: Session, rows: list[Row], list_name: str) -> list[Product]:
+    """Products on sale that this list doesn't settle or still offer: not
+    saved from it (or a newer one), and not matched by any of its rows, so
+    taking them off sale can't lose an item still waiting to be saved."""
+    cat = _catalog(db)
+    offered = {p.id for r in rows for p in cat.match(r)}
+    return [
+        p for p in db.execute(select(Product).where(Product.active.is_(True)).order_by(Product.name)).scalars()
+        if (p.price_list is None or p.price_list < list_name) and p.id not in offered
+    ]
+
+
 def _done(p: Product, list_name: str | None) -> bool:
     """Whether a product already settles a row of `list_name`: it was saved
     from this list or a newer one. Retired ones do too: they were dealt with,
@@ -161,7 +180,7 @@ def remaining(db: Session, rows: list[Row], list_name: str | None = None) -> lis
     cat = _catalog(db)
     out: list[Offer] = []
     for r in rows:
-        matches = cat.match(r)
+        matches = _live(cat.match(r))
         if not matches:
             out.append(Offer(r))
         elif not any(_done(p, list_name) for p in matches):
@@ -199,9 +218,14 @@ def plan(db: Session, rows: list[Row]) -> list[Change]:
             changes.append(Change("skip", row, reason="two rows have this name"))
             continue
 
-        matches = cat.match(row)
+        matches = _live(cat.match(row))
         if len(matches) > 1:
-            changes.append(Change("skip", row, reason=f"{len(matches)} products already share this name"))
+            names = " and ".join(f'"{m.name}" (${m.price})' for m in matches[:3])
+            changes.append(Change(
+                "skip", row,
+                reason=f"Already in Products {len(matches)} times: {names}. "
+                       "Remove the extra one (⚠️ To check), then Save.",
+            ))
             continue
         if not matches:
             changes.append(Change("add", row, new_price=price))

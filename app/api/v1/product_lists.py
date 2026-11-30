@@ -13,6 +13,7 @@ from app.core.errors import not_found
 from app.core.permissions import require_section
 from app.database import get_db
 from app.models import User
+from app.schemas.catalog import ProductOut
 from app.schemas.product_list import (
     ProductListChangeOut,
     ProductListImportIn,
@@ -61,6 +62,19 @@ def get_product_list(
         )
         for o in pl.remaining(db, pl.read_list(path), name)
     ]
+
+
+@router.get("/{name}/not-on-list", response_model=list[ProductOut])
+def products_not_on_list(
+    name: str, db: Session = Depends(get_db), _: User = Depends(require_section("settings"))
+):
+    """Products on sale that aren't from this list and aren't waiting on it:
+    the old ones, for the 🧹 clean-up. Items the list still offers to update
+    are left out, so clearing these never loses one."""
+    path = pl.list_path(name)
+    if path is None:
+        raise not_found(f"Product list {name!r} not found")
+    return pl.not_on_list(db, pl.read_list(path), name)
 
 
 @router.post("/import", response_model=ProductListImportOut)
