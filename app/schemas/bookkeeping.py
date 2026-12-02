@@ -51,6 +51,9 @@ class LedgerEntryOut(BaseModel):
     # Set on a vendor invoice once it's been marked paid.
     paid_on: date | None = None
     payment_entry_id: int | None = None
+    # A charge's unpaid part, after payments on account settle the oldest
+    # charges first. None on a payment line.
+    open_amount: Decimal | None = None
 
 
 class MarkPaidIn(BaseModel):

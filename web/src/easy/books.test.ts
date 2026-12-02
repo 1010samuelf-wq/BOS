@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Company, LedgerEntry } from "../api/types";
-import { customersByOwed, parseAmount, recentEntries, unpaidBills, vendorsByOwed } from "./books";
+import { customersByOwed, openOf, parseAmount, partlyPaid, recentEntries, recentPayments, unpaidBills, vendorsByOwed } from "./books";
 
 const entry = (id: number, date: string, type: "charge" | "payment", paid_on: string | null = null): LedgerEntry =>
   ({ id, entry_date: date, type, amount: "10.00", invoice_number: null, paid_on }) as LedgerEntry;
@@ -56,5 +56,23 @@ describe("bookkeeping", () => {
     expect(parseAmount("0")).toBeNull();
     expect(parseAmount("12.345")).toBeNull();
     expect(parseAmount("abc")).toBeNull();
+  });
+});
+
+describe("payments on account", () => {
+  const bill = (id: number, date: string, amount: string, open: string): LedgerEntry =>
+    ({ id, entry_date: date, type: "charge", amount, invoice_number: null, paid_on: null, open_amount: open }) as LedgerEntry;
+
+  it("leaves out bills already covered by payments, and keeps what's left on the rest", () => {
+    const entries = [bill(1, "2026-11-01", "100.00", "0.00"), bill(2, "2026-11-05", "50.00", "30.00"), bill(3, "2026-11-09", "80.00", "80.00")];
+    expect(unpaidBills(entries).map((b) => b.id)).toEqual([2, 3]);
+    expect(openOf(entries[1])).toBe(30);
+    expect(partlyPaid(entries[1])).toBe(true);
+    expect(partlyPaid(entries[2])).toBe(false);
+  });
+
+  it("lists the money paid, newest first", () => {
+    const pays = recentPayments([entry(1, "2026-11-02", "payment"), entry(2, "2026-11-09", "payment"), entry(3, "2026-11-05", "charge")]);
+    expect(pays.map((e) => e.id)).toEqual([2, 1]);
   });
 });

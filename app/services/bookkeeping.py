@@ -67,7 +67,51 @@ def update_company(db: Session, company_id: int, payload: CompanyUpdate) -> Comp
     return company
 
 
-def add_entry(db: Session, company_id: int, payload: LedgerEntryCreate, user_id: int | None) -> Company:
+VENDOR_EXPENSE_CATEGORY = "Vendor invoices"
+
+
+def _payment_label(company: Company, entry: LedgerEntry) -> str:
+    note = f" ({entry.invoice_number})" if entry.invoice_number else ""
+    return f"{company.name} — payment on account{note}"[:255]
+
+
+def _sync_vendor_expense(db: Session, company: Company, entry: LedgerEntry, user: User | None) -> None:
+    """A payment to a vendor is money that left, so it's an Expense on that
+    day — that's what puts it in Reports, the same as Mark paid. This keeps
+    the payment's own Expense in step with it: made, changed, or (when the
+    line stops being a vendor payment) sent to the trash."""
+    if db.scalar(select(LedgerEntry.id).where(LedgerEntry.payment_entry_id == entry.id)):
+        return  # made by Mark paid: its Expense hangs off the invoice instead
+    is_vendor_payment = company.type == CompanyType.payable and entry.type == LedgerEntryType.payment
+    expense = db.get(Expense, entry.expense_id) if entry.expense_id and entry.type == LedgerEntryType.payment else None
+    if is_vendor_payment:
+        if expense is None:
+            expense = Expense(category=VENDOR_EXPENSE_CATEGORY, description="", amount=entry.amount,
+                              spent_on=entry.entry_date, logged_by=entry.logged_by)
+            db.add(expense)
+            db.flush()
+            entry.expense_id = expense.id
+        expense.description = _payment_label(company, entry)
+        expense.amount = entry.amount
+        expense.spent_on = entry.entry_date
+    elif expense is not None:
+        _trash_expense(db, expense, user, "(its payment was changed)")
+        entry.expense_id = None
+
+
+def _trash_expense(db: Session, expense: Expense, user: User | None, why: str) -> None:
+    trash.record(
+        db, kind="expense",
+        label=f"{expense.description} — ${expense.amount} on {expense.spent_on.isoformat()} {why}",
+        payload=trash.snapshot(expense, ["description", "amount", "category", "spent_on", "logged_by"]),
+        user=user,
+    )
+    db.delete(expense)
+
+
+def add_entry(
+    db: Session, company_id: int, payload: LedgerEntryCreate, user_id: int | None, user: User | None = None
+) -> Company:
     company = _get_company(db, company_id)
     entry = LedgerEntry(
         company_id=company.id,
@@ -78,6 +122,8 @@ def add_entry(db: Session, company_id: int, payload: LedgerEntryCreate, user_id:
         logged_by=user_id,
     )
     db.add(entry)
+    db.flush()
+    _sync_vendor_expense(db, company, entry, user)
     db.flush()
     db.refresh(company)
     return company
@@ -111,6 +157,8 @@ def update_entry(
         # Stored exactly as typed — no padding, no stripping of leading zeros.
         entry.invoice_number = value.strip() if value else None
 
+    db.flush()
+    _sync_vendor_expense(db, company, entry, None)
     db.flush()
     db.refresh(company)
     return company
@@ -147,6 +195,15 @@ def delete_entry(
         ),
         user=user,
     )
+
+    # A payment on account takes its Expense with it, or Reports would keep
+    # money that, as far as the ledger knows, never left.
+    if entry.type == LedgerEntryType.payment and entry.expense_id:
+        expense = db.get(Expense, entry.expense_id)
+        entry.expense_id = None
+        db.flush()
+        if expense is not None:
+            _trash_expense(db, expense, user, "(its payment was deleted)")
 
     db.delete(entry)
     db.flush()

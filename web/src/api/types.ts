@@ -506,6 +506,8 @@ export interface LedgerEntry {
   /** A vendor invoice marked paid: the day, and the payment line it made. */
   paid_on?: string | null;
   payment_entry_id?: number | null;
+  /** A charge's unpaid part after payments on account (oldest bills first). */
+  open_amount?: string | null;
 }
 export interface Company {
   id: number;

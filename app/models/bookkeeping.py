@@ -40,6 +40,28 @@ class Company(Base, TimestampMixin):
             total += e.amount if e.type == LedgerEntryType.charge else -e.amount
         return total
 
+    def open_amounts(self) -> dict[int, Decimal]:
+        """How much of each charge is still unpaid. Payments made on account
+        (not through "Mark paid" on one invoice) settle the oldest charges
+        first, so paying a vendor a round sum clears bills in the order they
+        came. Derived, like the balance: nothing to keep in step."""
+        linked = {e.payment_entry_id for e in self.entries if e.payment_entry_id}
+        pool = sum(
+            (e.amount for e in self.entries if e.type == LedgerEntryType.payment and e.id not in linked),
+            Decimal(0),
+        )
+        out: dict[int, Decimal] = {}
+        charges = sorted((e for e in self.entries if e.type == LedgerEntryType.charge),
+                         key=lambda e: (e.entry_date, e.id))
+        for e in charges:
+            if e.paid_on is not None:
+                out[e.id] = Decimal(0)
+                continue
+            covered = min(pool, e.amount)
+            pool -= covered
+            out[e.id] = e.amount - covered
+        return out
+
 
 class LedgerEntry(Base, TimestampMixin):
     __tablename__ = "bookkeeping_entries"
@@ -65,4 +87,14 @@ class LedgerEntry(Base, TimestampMixin):
     payment_entry_id: Mapped[int | None] = mapped_column(
         ForeignKey("bookkeeping_entries.id", ondelete="SET NULL")
     )
+    # On a vendor invoice: the Expense its "Mark paid" made. On a payment to a
+    # vendor made on account: that payment's own Expense, so it reaches Reports.
     expense_id: Mapped[int | None] = mapped_column(ForeignKey("expenses.id", ondelete="SET NULL"))
+
+    @property
+    def open_amount(self) -> Decimal | None:
+        """A charge's unpaid part after payments on account (see
+        Company.open_amounts); None for a payment line."""
+        if self.type != LedgerEntryType.charge:
+            return None
+        return self.company.open_amounts().get(self.id)

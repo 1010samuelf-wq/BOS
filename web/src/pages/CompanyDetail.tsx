@@ -210,6 +210,12 @@ export default function CompanyDetail() {
             Add
           </button>
         </div>
+        {c.type === "payable" && (
+          <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
+            A payment can be any amount: it comes off the balance, settles the oldest bills first, and goes into
+            Reports as an expense on its date. Use "Mark paid" only to pay one whole invoice.
+          </p>
+        )}
       </div>
 
       <div className="card">
@@ -270,10 +276,19 @@ export default function CompanyDetail() {
                       {e.paid_on && (
                         <span className="paid-badge">Paid {formatDate(new Date(`${e.paid_on}T00:00:00`))}</span>
                       )}
+                      {/* Payments on account settle the oldest bills first. */}
+                      {e.type === "charge" && !e.paid_on && e.open_amount != null && (
+                        Number(e.open_amount) === 0
+                          ? <span className="paid-badge">Covered by payments</span>
+                          : Number(e.open_amount) < Number(e.amount)
+                            ? <span className="paid-badge" style={{ background: "#fff1d6", color: "#8a4b00" }}>${e.open_amount} left</span>
+                            : null
+                      )}
                     </td>
                     <td className="no-print">
                       <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                        {c.type === "payable" && e.type === "charge" && !e.paid_on && (
+                        {c.type === "payable" && e.type === "charge" && !e.paid_on
+                          && (e.open_amount == null || Number(e.open_amount) === Number(e.amount)) && (
                           payingId === e.id ? (
                             <>
                               <input className="input" type="date" value={payDate} style={{ maxWidth: 150 }}

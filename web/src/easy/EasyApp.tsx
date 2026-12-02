@@ -48,7 +48,7 @@ import {
   type Cart,
   type Customer,
 } from "./cart";
-import { customersByOwed, parseAmount, recentEntries, unpaidBills, vendorsByOwed } from "./books";
+import { customersByOwed, openOf, parseAmount, partlyPaid, recentEntries, recentPayments, unpaidBills, vendorsByOwed } from "./books";
 import { blankForm, changes, formOf, formProblem, toCreate, type ProductForm } from "./products";
 import { ALL, NO_PHOTO, isFull, matchList, nextPhoto, withoutPhoto } from "./photos";
 import { orderFromScan, type OrderStart } from "./scanned";
@@ -750,28 +750,41 @@ function CustomerAccount({ id, onBack }: { id: number; onBack: () => void }) {
 function Vendor({ id, onBack }: { id: number; onBack: () => void }) {
   const client = useQueryClient();
   const vendor = useQuery({ queryKey: ["company", id], queryFn: () => api.getCompany(id) });
-  const [adding, setAdding] = useState(false);
+  // One form open at a time: a new bill, or a payment.
+  const [form, setForm] = useState<"bill" | "pay" | null>(null);
   const [amount, setAmount] = useState("");
-  const [invoice, setInvoice] = useState("");
+  const [note, setNote] = useState("");
   const [day, setDay] = useState(dayOf("today"));
   const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const refresh = () => {
     client.invalidateQueries({ queryKey: ["company", id] });
     client.invalidateQueries({ queryKey: ["companies"] });
   };
-  const pay = useMutation({
+  const open = (which: "bill" | "pay") => {
+    setForm(which); setAmount(""); setNote(""); setDay(dayOf("today")); setProblem(null); setDone(null);
+  };
+  const markPaid = useMutation({
     mutationFn: (entryId: number) => api.markLedgerPaid(id, entryId, dayOf("today")),
     onSuccess: () => { setProblem(null); refresh(); },
     onError: (e) => setProblem(errorText(e)),
   });
-  const addBill = useMutation({
+  const save = useMutation({
     mutationFn: (amt: string) =>
-      api.addLedgerEntry(id, { entry_date: day, type: "charge", amount: amt, invoice_number: invoice.trim() || null }),
-    onSuccess: () => { setAdding(false); setAmount(""); setInvoice(""); setProblem(null); refresh(); },
+      api.addLedgerEntry(id, { entry_date: day, type: form === "pay" ? "payment" : "charge", amount: amt, invoice_number: note.trim() || null }),
+    onSuccess: (c, amt) => {
+      setDone(form === "pay"
+        ? `Paid $${amt}. ${Number(c.balance) > 0 ? `We still owe $${c.balance}.` : "Nothing owed now."}`
+        : `Bill of $${amt} added.`);
+      setForm(null); setProblem(null); refresh();
+    },
     onError: (e) => setProblem(errorText(e)),
   });
 
-  const bills = unpaidBills(vendor.data?.entries ?? []);
+  const entries = vendor.data?.entries ?? [];
+  const bills = unpaidBills(entries);
+  const paid = recentPayments(entries);
+  const owed = Number(vendor.data?.balance ?? 0);
   return (
     <div className="easy-screen">
       <TopBar title={vendor.data?.name ?? "Vendor"} onBack={onBack} sub />
@@ -779,49 +792,85 @@ function Vendor({ id, onBack }: { id: number; onBack: () => void }) {
         {vendor.isError && <p className="easy-error">{errorText(vendor.error)}</p>}
         {vendor.data && (
           <p className="easy-total">
-            {Number(vendor.data.balance) > 0 ? <>We owe <b className="easy-owes">${vendor.data.balance}</b></> : "✅ Nothing owed"}
+            {owed > 0 ? <>We owe <b className="easy-owes">${vendor.data.balance}</b></>
+              : owed < 0 ? <>✅ We paid <b>${(-owed).toFixed(2)}</b> ahead</> : "✅ Nothing owed"}
           </p>
         )}
+        {done && <p className="easy-saved">✅ {done}</p>}
         {problem && <p className="easy-error">{problem}</p>}
-        {!adding ? (
-          <button className="easy-btn wide" style={{ background: "#4f8cff" }} onClick={() => setAdding(true)}>➕ New bill from them</button>
+        {form === null ? (
+          <div className="easy-row">
+            <button className="easy-btn wide" style={{ background: "#2bb673", flex: 1 }} onClick={() => open("pay")}>💵 Pay an amount</button>
+            <button className="easy-btn wide" style={{ background: "#4f8cff", flex: 1 }} onClick={() => open("bill")}>➕ New bill from them</button>
+          </div>
         ) : (
           <div className="easy-form inline">
+            <h2 style={{ margin: 0 }}>{form === "pay" ? "💵 Pay an amount" : "➕ New bill"}</h2>
+            {form === "pay" && (
+              <p className="easy-wait" style={{ margin: 0, textAlign: "left" }}>
+                Any amount. It comes off what we owe them, oldest bills first.
+              </p>
+            )}
             <label>Amount<input value={amount} inputMode="decimal" placeholder="$" onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
-            <label>Invoice number<input value={invoice} onChange={(e) => setInvoice(e.target.value)} /></label>
-            <label>Date on the bill<input type="date" value={day} onChange={(e) => setDay(e.target.value || dayOf("today"))} /></label>
+            <label>{form === "pay" ? "Note (cheque number, cash…) — optional" : "Invoice number"}
+              <input value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <label>{form === "pay" ? "Day paid" : "Date on the bill"}
+              <input type="date" value={day} onChange={(e) => setDay(e.target.value || dayOf("today"))} />
+            </label>
             <div className="easy-row">
-              <button className="easy-btn go" disabled={addBill.isPending}
+              <button className="easy-btn go" disabled={save.isPending}
                 onClick={() => {
                   const amt = parseAmount(amount);
                   if (!amt) setProblem("Type the amount, like 120 or 45.50.");
-                  else addBill.mutate(amt);
+                  else save.mutate(amt);
                 }}>
-                ✓ Save bill
+                {form === "pay" ? "✓ Save payment" : "✓ Save bill"}
               </button>
-              <button className="easy-btn" style={{ background: "#8a8f98" }} onClick={() => { setAdding(false); setProblem(null); }}>✖ Cancel</button>
+              <button className="easy-btn" style={{ background: "#8a8f98" }} onClick={() => { setForm(null); setProblem(null); }}>✖ Cancel</button>
             </div>
           </div>
         )}
         <h2 className="easy-day">Not paid yet <span>{bills.length}</span></h2>
         {vendor.data && bills.length === 0 && <p className="easy-wait">No unpaid bills. 🎉</p>}
         <div className="easy-orders">
-          {bills.map((b) => (
-            <div key={b.id} className="easy-order" style={{ borderColor: "#ff7a59" }}>
-              <div className="easy-order-head" style={{ background: "#ff7a59" }}>
-                <span>{b.invoice_number ? `Invoice ${b.invoice_number}` : "Bill"}</span>
-                <span>${b.amount}</span>
+          {bills.map((b) => {
+            const left = openOf(b).toFixed(2);
+            const part = partlyPaid(b);
+            return (
+              <div key={b.id} className="easy-order" style={{ borderColor: part ? "#ffb020" : "#ff7a59" }}>
+                <div className="easy-order-head" style={{ background: part ? "#ffb020" : "#ff7a59" }}>
+                  <span>{b.invoice_number ? `Invoice ${b.invoice_number}` : "Bill"}</span>
+                  <span>${part ? left : b.amount}</span>
+                </div>
+                <div className="easy-order-foot" style={{ paddingTop: 10 }}>
+                  <span>🗓 {dayLabel(b.entry_date)}</span>
+                  {part && <span>${left} left of ${b.amount}</span>}
+                </div>
+                {!part && (
+                  <div className="easy-row">
+                    <TwoTap label={`💵 Paid this bill ($${b.amount})`} confirm="Tap again: paid today?" color="#2bb673"
+                      disabled={markPaid.isPending} onConfirm={() => markPaid.mutate(b.id)} />
+                  </div>
+                )}
               </div>
-              <div className="easy-order-foot" style={{ paddingTop: 10 }}>
-                <span>🗓 {dayLabel(b.entry_date)}</span>
-              </div>
-              <div className="easy-row">
-                <TwoTap label={`💵 Paid $${b.amount}`} confirm="Tap again: paid today?" color="#2bb673"
-                  disabled={pay.isPending} onConfirm={() => pay.mutate(b.id)} />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+        {paid.length > 0 && (
+          <>
+            <h2 className="easy-day">Paid to them <span>{paid.length === 10 ? "last 10" : paid.length}</span></h2>
+            <div className="easy-ledger">
+              {paid.map((e) => (
+                <div key={e.id} className="easy-ledger-row">
+                  <span>🗓 {dayLabel(e.entry_date)}</span>
+                  <span>{e.invoice_number ?? "Payment"}</span>
+                  <b style={{ color: "#1f8a55" }}>${e.amount}</b>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
