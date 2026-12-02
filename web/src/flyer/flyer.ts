@@ -5,6 +5,7 @@
 // flyer can never advertise something the website doesn't.
 
 import type { PublicProduct } from "../api/types";
+import { byNameAndSize } from "../settings/catalogView";
 
 /** Products with no category still deserve a flyer; this is its title. */
 export const UNCATEGORISED = "More from Just Cake";
@@ -36,7 +37,7 @@ export function flyerPages(products: PublicProduct[], category: string, perPage 
   const mine = products
     .filter((p) => categoryOf(p) === category)
     // Number-aware: "Cake 4" before "Cake 39", "6 Pack" before "12 Pack".
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    .sort(byNameAndSize);
   const pages: PublicProduct[][] = [];
   for (let i = 0; i < mine.length; i += perPage) pages.push(mine.slice(i, i + perPage));
   return pages;

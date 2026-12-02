@@ -2,7 +2,7 @@
 // photo comes next. Plain functions, tested without a screen.
 
 import type { InboxPhoto, Product } from "../api/types";
-import { matchesSearch } from "../settings/catalogView";
+import { byNameAndSize, matchesSearch } from "../settings/catalogView";
 import { MAX_PHOTOS_PER_PRODUCT } from "../settings/photoInbox";
 
 /** "nophoto" (the usual job), "all", or a category name. */
@@ -26,7 +26,7 @@ export function matchList(products: Product[], filter: MatchFilter, search: stri
     .sort((a, b) => {
       const ah = a.photos.length > 0 || !!a.photo_url ? 1 : 0;
       const bh = b.photos.length > 0 || !!b.photo_url ? 1 : 0;
-      return ah - bh || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+      return ah - bh || byNameAndSize(a, b);
     });
 }
 

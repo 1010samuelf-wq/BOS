@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models import AppSettings, Inquiry, Product, User
 from app.models.base import utcnow
 from app.schemas.catalog import PublicProductOut, merge_categories
+from app.services import product_names
 from app.schemas.inquiry import InquiryCreate, InquiryOut, PublicContactOut
 
 public_router = APIRouter(prefix="/public", tags=["public"])
@@ -45,7 +46,8 @@ def public_products(category: str | None = Query(default=None), db: Session = De
     if category is not None:
         stmt = stmt.where(Product.category == category)
     stmt = stmt.order_by(Product.name)
-    return db.execute(stmt).scalars().all()
+    # Sizes of one product side by side on the website too.
+    return sorted(db.execute(stmt).scalars().all(), key=lambda p: product_names.sort_key(p.name))
 
 
 @public_router.get("/categories", response_model=list[str])

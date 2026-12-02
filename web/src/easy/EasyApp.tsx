@@ -28,7 +28,7 @@ import type {
   ScanResult,
 } from "../api/types";
 import { stablePrefix } from "../assistant/partial";
-import { matchesSearch } from "../settings/catalogView";
+import { byNameAndSize, matchesSearch } from "../settings/catalogView";
 import { listLabel, loadDraft, oneSaved, rowProblem, saveDraft, startingRows } from "../settings/productListDraft";
 import { brochurePages } from "../flyer/flyer";
 import FlyerPage from "../flyer/FlyerPage";
@@ -1117,7 +1117,7 @@ function Products({ onBack }: { onBack: () => void }) {
     category === TO_CHECK ? flags.has(p.id) : !category || (p.category ?? "Other") === category;
   const shown = all
     .filter((p) => inView(p) && matchesSearch(p, search))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    .sort(byNameAndSize);
   return (
     <div className="easy-screen">
       <TopBar title="Products" onBack={onBack} />

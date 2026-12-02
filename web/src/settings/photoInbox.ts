@@ -2,6 +2,7 @@
 // be tested without rendering.
 
 import type { Product } from "../api/types";
+import { byNameAndSize } from "./catalogView";
 
 /** Mirrors product_photos.MAX_PHOTOS on the server. */
 export const MAX_PHOTOS_PER_PRODUCT = 8;
@@ -65,7 +66,7 @@ export interface ProductOptionGroup {
  *  products still have no photo — usually the ones being sorted for. */
 export function productOptions(products: Product[]): ProductOptionGroup[] {
   const groups = new Map<string, ProductOption[]>();
-  const sorted = [...products].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...products].sort(byNameAndSize);
   for (const p of sorted) {
     const category = p.category?.trim() || "Uncategorised";
     const count = p.photos.length;

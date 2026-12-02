@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Product } from "../api/types";
-import { catalogView, matchesSearch } from "./catalogView";
+import { byNameAndSize, catalogView, matchesSearch, sizeParts } from "./catalogView";
 
 const p = (id: number, name: string, category: string | null): Product =>
   ({ id, name, category, price: "1.00" }) as Product;
@@ -47,5 +47,26 @@ describe("catalogView", () => {
   it("returns nothing when nothing matches, so the page can say so", () => {
     expect(catalogView(catalog, "pizza", "name")).toEqual([]);
     expect(catalogView(catalog, "pizza", "category")).toEqual([]);
+  });
+});
+
+describe("sizes of one product", () => {
+  it("takes the size out of the name however it's written", () => {
+    expect(sizeParts('9" Classic Cheesecake')).toEqual(["classic cheesecake", 9]);
+    expect(sizeParts("Round Carrot Cake (8 inch)")).toEqual(["round carrot cake", 8]);
+    expect(sizeParts("10” Pareve Cheesecake")).toEqual(["pareve cheesecake", 10]);
+    expect(sizeParts("Babka - Large")).toEqual(["babka", 3]);
+    expect(sizeParts("6 Pack Cookies")).toEqual(["cookies", 6]);
+    expect(sizeParts("Challah")).toEqual(["challah", 0]);
+    expect(sizeParts("Mousse Glasses (4 Flavors)")[1]).toBe(0);
+  });
+
+  it("keeps sizes together, smallest first — the same order as the server", () => {
+    const names = ['10" Classic Cheesecake', '8" Round Carrot Cake', "Babka - Large", '9" Classic Cheesecake',
+      "Babka - Small", "Round Carrot Cake (10 inch)", "Challah"];
+    expect([...names].map((name) => ({ name })).sort(byNameAndSize).map((p) => p.name)).toEqual([
+      "Babka - Small", "Babka - Large", "Challah", '9" Classic Cheesecake', '10" Classic Cheesecake',
+      '8" Round Carrot Cake', "Round Carrot Cake (10 inch)",
+    ]);
   });
 });

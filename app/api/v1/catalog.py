@@ -36,7 +36,7 @@ from app.schemas.catalog import (
     RecipeOut,
     merge_categories,
 )
-from app.services import product_flags, product_writer
+from app.services import product_flags, product_names, product_writer
 from app.services import photos as photos_service
 from app.services import product_photos
 from app.services import trash as trash_service
@@ -72,7 +72,9 @@ def list_products(
     # large catalog never renders as one giant grid.
     if category is not None:
         stmt = stmt.where(Product.category == category)
-    return db.execute(stmt).scalars().all()
+    # Sizes of one product side by side, smallest first (product_names.py).
+    # The order screens and the installed tablet app show this order as-is.
+    return sorted(db.execute(stmt).scalars().all(), key=lambda p: product_names.sort_key(p.name))
 
 
 @router.get("/products/search", response_model=list[ProductOut])
@@ -90,14 +92,23 @@ def search_products(
     `products.name`; on SQLite it falls back to a plain scan (fine for tests).
     """
     like = f"%{q}%"
-    prefix = f"{q}%"
     stmt = (
         select(Product)
         .where(Product.active.is_(True), Product.name.ilike(like))
-        .order_by(Product.name.ilike(prefix).desc(), Product.name)
-        .limit(limit)
+        .order_by(Product.name)
+        .limit(200)
     )
-    return db.execute(stmt).scalars().all()
+    # Prefix matches first — on the name or on the name without its size, so
+    # "chee" finds '9" Cheesecake' as readily as "9" does — then sizes of one
+    # product side by side, smallest first.
+    needle = q.strip().lower()
+
+    def rank(p: Product):
+        base, _ = product_names.size_parts(p.name)
+        starts = p.name.lower().startswith(needle) or base.startswith(needle)
+        return (0 if starts else 1, product_names.sort_key(p.name))
+
+    return sorted(db.execute(stmt).scalars().all(), key=rank)[:limit]
 
 
 @router.get("/products/categories", response_model=list[str])
