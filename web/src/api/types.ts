@@ -634,3 +634,38 @@ export interface Problem {
   order_ids: number[];
   screen: string;
 }
+
+// ---- Bookkeeping -> Employees: hours earned, payments made, balance owed ----
+export interface EmployeeAccount {
+  id: number;
+  name: string;
+  hourly_rate: string;
+  /** Hours worked and not yet settled. */
+  hours: string;
+  /** Those hours x the rate. */
+  earned: string;
+  /** Every payment made in Bookkeeping. */
+  paid: string;
+  /** earned - paid; negative = paid ahead. */
+  balance: string;
+  clocked_in: boolean;
+}
+export interface EmployeeShift {
+  id: number;
+  day: string;
+  /** null while still clocked in. */
+  hours: string | null;
+  /** Marked paid the older way, in Settings. */
+  paid: boolean;
+  earned: string | null;
+}
+export interface EmployeePaymentLine {
+  id: number;
+  paid_on: string;
+  amount: string;
+  note: string | null;
+}
+export interface EmployeeDetail extends EmployeeAccount {
+  shifts: EmployeeShift[];
+  payments: EmployeePaymentLine[];
+}

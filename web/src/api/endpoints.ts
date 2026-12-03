@@ -6,6 +6,8 @@
 import { api, downloadCsv, openPdf, uploadFile } from "./client";
 import type {
   BusinessProfile,
+  EmployeeAccount,
+  EmployeeDetail,
   PolishRequest,
   Company,
   CompanyDetail,
@@ -369,3 +371,17 @@ export const mergeCustomers = (keepId: number, sourceId: number) =>
   });
 
 export const listProblems = () => api<Problem[]>("/problems");
+
+// ---- Bookkeeping -> Employees ----
+export const listEmployeeAccounts = () => api<EmployeeAccount[]>("/payroll/employees");
+export const getEmployeeAccount = (id: number) => api<EmployeeDetail>(`/payroll/employees/${id}`);
+export const setEmployeeRate = (id: number, hourly_rate: string) =>
+  api<EmployeeDetail>(`/payroll/employees/${id}/rate`, { method: "PUT", body: { hourly_rate } });
+export const addEmployeeHours = (id: number, day: string, hours: string) =>
+  api<EmployeeDetail>(`/payroll/employees/${id}/hours`, { method: "POST", body: { day, hours } });
+export const removeEmployeeHours = (entryId: number) =>
+  api<EmployeeDetail>(`/payroll/hours/${entryId}`, { method: "DELETE" });
+export const payEmployee = (id: number, paid_on: string, amount: string, note: string | null) =>
+  api<EmployeeDetail>(`/payroll/employees/${id}/payments`, { method: "POST", body: { paid_on, amount, note } });
+export const removeEmployeePayment = (paymentId: number) =>
+  api<EmployeeDetail>(`/payroll/payments/${paymentId}`, { method: "DELETE" });

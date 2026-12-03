@@ -21,7 +21,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.models.assistant import AssistantConversation, AssistantMessage
-from app.models.bookkeeping import Company, LedgerEntry
+from app.models.bookkeeping import Company, EmployeePayment, LedgerEntry
 from app.models.catalog import (
     Ingredient,
     Product,
@@ -69,6 +69,7 @@ __all__ = [
     "Feedback",
     "InboxPhoto",
     "LedgerEntry",
+    "EmployeePayment",
     "Ingredient",
     "Product",
     "ProductPhoto",

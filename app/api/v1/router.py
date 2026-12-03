@@ -4,6 +4,7 @@ from app.api.v1 import (
     assistant,
     auth,
     bookkeeping,
+    payroll,
     catalog,
     customers,
     deliveries,
@@ -50,6 +51,7 @@ api_router.include_router(notifications.router)
 api_router.include_router(tasks.router)
 api_router.include_router(settings.router)
 api_router.include_router(bookkeeping.router)
+api_router.include_router(payroll.router)
 api_router.include_router(feedback.router)
 api_router.include_router(assistant.router)
 api_router.include_router(customers.router)

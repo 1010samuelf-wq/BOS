@@ -35,6 +35,7 @@ from app.models.misc import Expense, TimeEntry
 # readable but has to be re-entered by hand.
 RESTORABLE = {
     "ledger_entry", "expense", "time_entry", "product", "email_template", "inbox_photo",
+    "employee_payment",
 }
 
 
@@ -153,6 +154,16 @@ def restore(db: Session, item_id: int) -> TrashItem:
             url=data["url"],
             filename=data.get("filename"),
             uploaded_by=data.get("uploaded_by"),
+        ))
+    elif item.kind == "employee_payment":
+        from app.models import EmployeePayment
+
+        db.add(EmployeePayment(
+            user_id=int(data["user_id"]),
+            paid_on=date.fromisoformat(data["paid_on"]),
+            amount=Decimal(data["amount"]),
+            note=data.get("note"),
+            logged_by=data.get("logged_by"),
         ))
     elif item.kind == "time_entry":
         db.add(TimeEntry(

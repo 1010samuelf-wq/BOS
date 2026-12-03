@@ -17,6 +17,7 @@ import * as api from "../api/endpoints";
 import type {
   AssistantProposal,
   Company,
+  EmployeeDetail,
   InboxPhoto,
   Order,
   Product,
@@ -52,6 +53,7 @@ import { customersByOwed, openOf, parseAmount, partlyPaid, recentEntries, recent
 import { blankForm, changes, formOf, formProblem, toCreate, type ProductForm } from "./products";
 import { ALL, NO_PHOTO, isFull, matchList, nextPhoto, withoutPhoto } from "./photos";
 import { orderFromScan, type OrderStart } from "./scanned";
+import { hoursLabel, owedLabel, parseHours } from "./pay";
 import { uploadBatch, type BatchResult } from "../settings/photoInbox";
 import { dayLabel, groupByDay, timeOf } from "./upcoming";
 
@@ -565,6 +567,7 @@ function rank(o: Order): number {
 // ---------------------------------------------------------------------------
 type BooksView =
   | { kind: "list" }
+  | { kind: "employee"; id: number }
   | { kind: "vendor"; id: number }
   | { kind: "customer"; id: number }
   | { kind: "add" }
@@ -575,9 +578,11 @@ function Books({ onBack }: { onBack: () => void }) {
   const canExpense = (user?.sections ?? []).includes("reports");
   const [view, setView] = useState<BooksView>({ kind: "list" });
   const companies = useQuery({ queryKey: ["companies"], queryFn: () => api.listCompanies() });
+  const staff = useQuery({ queryKey: ["employee-accounts"], queryFn: api.listEmployeeAccounts });
   const list = () => setView({ kind: "list" });
 
   if (view.kind === "vendor") return <Vendor id={view.id} onBack={list} />;
+  if (view.kind === "employee") return <EmployeePay id={view.id} onBack={list} />;
   if (view.kind === "customer") return <CustomerAccount id={view.id} onBack={list} />;
   if (view.kind === "add") return <AddCompany onBack={list} onAdded={(c) =>
     setView(c.type === "payable" ? { kind: "vendor", id: c.id } : { kind: "customer", id: c.id })} />;
@@ -625,6 +630,20 @@ function Books({ onBack }: { onBack: () => void }) {
           })}
         </div>
 
+        <h2 className="easy-day">👩‍🍳 Employees <span>hours they worked, what we paid — tap one</span></h2>
+        {staff.isError && <p className="easy-error">{errorText(staff.error)}</p>}
+        <div className="easy-vendors">
+          {(staff.data ?? []).map((e) => {
+            const owed = Number(e.balance) > 0;
+            return (
+              <button key={e.id} className="easy-vendor" onClick={() => setView({ kind: "employee", id: e.id })}>
+                <span className="easy-vendor-name">👩‍🍳 {e.name}</span>
+                <span className={owed ? "easy-owes" : "easy-paid"}>{owed ? owedLabel(e) : `✅ ${owedLabel(e)}`}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {canExpense && (
           <>
             <h2 className="easy-day">💸 Expenses <span>money spent — it shows in Reports on the day you pick</span></h2>
@@ -632,6 +651,191 @@ function Books({ onBack }: { onBack: () => void }) {
               💸 Add an expense
             </button>
           </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// employees: hours earn (clocked in, or typed as a day and how many hours),
+// payments of any amount count off. Two separate boxes; the balance is the
+// difference. The server does the arithmetic (services/payroll.py).
+// ---------------------------------------------------------------------------
+const QUICK_HOURS = ["3", "4", "5", "6", "7", "8", "9", "10"];
+
+function EmployeePay({ id, onBack }: { id: number; onBack: () => void }) {
+  const client = useQueryClient();
+  const acct = useQuery({ queryKey: ["employee-pay", id], queryFn: () => api.getEmployeeAccount(id) });
+  const [form, setForm] = useState<"hours" | "pay" | "rate" | null>(null);
+  const [day, setDay] = useState(dayOf("today"));
+  const [hours, setHours] = useState("");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [rate, setRate] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const after = (msg: (d: EmployeeDetail) => string) => (d: EmployeeDetail) => {
+    client.setQueryData(["employee-pay", id], d);
+    client.invalidateQueries({ queryKey: ["employee-accounts"] });
+    setDone(msg(d)); setForm(null); setProblem(null);
+  };
+  const open = (which: "hours" | "pay" | "rate") => {
+    setForm(which); setDay(dayOf("today")); setHours(""); setAmount(""); setNote("");
+    setRate(acct.data && Number(acct.data.hourly_rate) > 0 ? acct.data.hourly_rate : "");
+    setProblem(null); setDone(null);
+  };
+  const addHours = useMutation({
+    mutationFn: (h: string) => api.addEmployeeHours(id, day, h),
+    onSuccess: after((d) => `Hours added. ${owedLabel(d)}.`),
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const pay = useMutation({
+    mutationFn: (amt: string) => api.payEmployee(id, day, amt, note.trim() || null),
+    onSuccess: after((d) => `Payment saved. ${owedLabel(d)}.`),
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const saveRate = useMutation({
+    mutationFn: (r: string) => api.setEmployeeRate(id, r),
+    onSuccess: after((d) => `Rate saved: $${d.hourly_rate} an hour.`),
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const dropHours = useMutation({
+    mutationFn: (entryId: number) => api.removeEmployeeHours(entryId),
+    onSuccess: after(() => "Hours removed."),
+    onError: (e) => setProblem(errorText(e)),
+  });
+  const dropPay = useMutation({
+    mutationFn: (paymentId: number) => api.removeEmployeePayment(paymentId),
+    onSuccess: after(() => "Payment removed. It's on the dashboard's Deleted page if you need it back."),
+    onError: (e) => setProblem(errorText(e)),
+  });
+
+  const a = acct.data;
+  const noRate = a && Number(a.hourly_rate) === 0;
+  const owes = a ? Number(a.balance) : 0;
+  return (
+    <div className="easy-screen">
+      <TopBar title={a ? `👩‍🍳 ${a.name}` : "Employee"} onBack={onBack} sub />
+      <div className="easy-scroll">
+        {acct.isError && <p className="easy-error">{errorText(acct.error)}</p>}
+        {a && (
+          <>
+            <p className="easy-total">
+              {owes > 0 ? <>We owe <b className="easy-owes">${a.balance}</b></>
+                : owes < 0 ? <>✅ Paid <b>${(-owes).toFixed(2)}</b> ahead</> : "✅ Paid up"}
+            </p>
+            <p className="easy-pay-sum">
+              Earned <b>${a.earned}</b> for {hoursLabel(a.hours)} · Paid <b>${a.paid}</b>
+              {a.clocked_in && <> · ⏱ clocked in now</>}
+            </p>
+            <p className="easy-pay-sum">
+              {noRate ? <span className="easy-owes">⚠️ No pay rate yet — hours count once it's set.</span>
+                : <>💲 ${a.hourly_rate} an hour</>}
+              {" "}<button className="easy-link" onClick={() => open("rate")}>{noRate ? "Set the rate" : "Change"}</button>
+            </p>
+          </>
+        )}
+        {done && <p className="easy-saved">✅ {done}</p>}
+        {problem && <p className="easy-error">{problem}</p>}
+
+        {form === null && (
+          <div className="easy-row">
+            <button className="easy-btn wide" style={{ background: "#4f8cff", flex: 1 }} onClick={() => open("hours")}>⏱ Add hours</button>
+            <button className="easy-btn wide" style={{ background: "#2bb673", flex: 1 }} onClick={() => open("pay")}>💵 Pay</button>
+          </div>
+        )}
+        {form === "hours" && (
+          <div className="easy-form inline">
+            <h2 style={{ margin: 0 }}>⏱ Add hours</h2>
+            <label>Day<input type="date" value={day} onChange={(e) => setDay(e.target.value || dayOf("today"))} /></label>
+            <div className="easy-label">How many hours?</div>
+            <div className="easy-choice">
+              {QUICK_HOURS.map((h) => <Choice key={h} on={hours === h} onClick={() => setHours(h)}>{h}</Choice>)}
+            </div>
+            <label>Or type it (7.5 or 7:30)
+              <input value={QUICK_HOURS.includes(hours) ? "" : hours} inputMode="decimal" placeholder="hours"
+                onChange={(e) => setHours(e.target.value)} />
+            </label>
+            <div className="easy-row">
+              <button className="easy-btn go" disabled={addHours.isPending} onClick={() => {
+                const h = parseHours(hours);
+                if (!h) setProblem("Pick or type the hours, like 6 or 7:30.");
+                else addHours.mutate(h);
+              }}>✓ Save hours</button>
+              <button className="easy-btn" style={{ background: "#8a8f98" }} onClick={() => { setForm(null); setProblem(null); }}>✖ Cancel</button>
+            </div>
+          </div>
+        )}
+        {form === "pay" && (
+          <div className="easy-form inline">
+            <h2 style={{ margin: 0 }}>💵 Pay {a?.name}</h2>
+            <p className="easy-wait" style={{ margin: 0, textAlign: "left" }}>Any amount. It comes off what we owe them.</p>
+            <label>Amount<input value={amount} inputMode="decimal" placeholder="$" onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
+            <label>Note (cash, cheque number…) — optional<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+            <label>Day paid<input type="date" value={day} onChange={(e) => setDay(e.target.value || dayOf("today"))} /></label>
+            <div className="easy-row">
+              <button className="easy-btn go" disabled={pay.isPending} onClick={() => {
+                const amt = parseAmount(amount);
+                if (!amt) setProblem("Type the amount, like 300 or 245.50.");
+                else pay.mutate(amt);
+              }}>✓ Save payment</button>
+              <button className="easy-btn" style={{ background: "#8a8f98" }} onClick={() => { setForm(null); setProblem(null); }}>✖ Cancel</button>
+            </div>
+          </div>
+        )}
+        {form === "rate" && (
+          <div className="easy-form inline">
+            <h2 style={{ margin: 0 }}>💲 Pay rate</h2>
+            <label>Dollars an hour<input value={rate} inputMode="decimal" placeholder="$" onChange={(e) => setRate(e.target.value)} autoFocus /></label>
+            <p className="easy-wait" style={{ margin: 0, textAlign: "left" }}>It counts for all hours not paid yet.</p>
+            <div className="easy-row">
+              <button className="easy-btn go" disabled={saveRate.isPending} onClick={() => {
+                const r = parseAmount(rate);
+                if (!r) setProblem("Type the rate, like 18 or 17.50.");
+                else saveRate.mutate(r);
+              }}>✓ Save rate</button>
+              <button className="easy-btn" style={{ background: "#8a8f98" }} onClick={() => { setForm(null); setProblem(null); }}>✖ Cancel</button>
+            </div>
+          </div>
+        )}
+
+        {a && (
+          <div className="easy-pay-cols">
+            <div>
+              <h2 className="easy-day">⏱ Hours <span>{a.shifts.length === 30 ? "last 30" : a.shifts.length}</span></h2>
+              {a.shifts.length === 0 && <p className="easy-wait">No hours yet.</p>}
+              <div className="easy-ledger">
+                {a.shifts.map((s) => (
+                  <div key={s.id} className="easy-ledger-row easy-pay-row">
+                    <span>🗓 {dayLabel(s.day)}</span>
+                    <span>{s.hours ? hoursLabel(s.hours) : "⏱ working now"}{s.paid && <em className="easy-pay-paid"> · paid in Settings</em>}</span>
+                    <b>{s.earned ? `$${s.earned}` : ""}</b>
+                    {s.hours && !s.paid && (
+                      <TwoTap label="🗑" confirm="Remove?" color="#b58b7a" disabled={dropHours.isPending}
+                        onConfirm={() => dropHours.mutate(s.id)} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <h2 className="easy-day">💵 Payments <span>{a.payments.length === 30 ? "last 30" : a.payments.length}</span></h2>
+              {a.payments.length === 0 && <p className="easy-wait">No payments yet.</p>}
+              <div className="easy-ledger">
+                {a.payments.map((p) => (
+                  <div key={p.id} className="easy-ledger-row easy-pay-row">
+                    <span>🗓 {dayLabel(p.paid_on)}</span>
+                    <span>{p.note ?? "Payment"}</span>
+                    <b style={{ color: "#1f8a55" }}>${p.amount}</b>
+                    <TwoTap label="🗑" confirm="Remove?" color="#b58b7a" disabled={dropPay.isPending}
+                      onConfirm={() => dropPay.mutate(p.id)} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

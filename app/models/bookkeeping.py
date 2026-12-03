@@ -63,6 +63,22 @@ class Company(Base, TimestampMixin):
         return out
 
 
+class EmployeePayment(Base, TimestampMixin):
+    """Money paid to an employee: any amount, any day. It isn't tied to
+    particular hours — the employee's balance is what their unpaid hours
+    earned minus these payments (services/payroll.py), the same way a
+    vendor's balance is bills minus payments."""
+
+    __tablename__ = "employee_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    paid_on: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)  # "cash", "cheque 301", ...
+    logged_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
 class LedgerEntry(Base, TimestampMixin):
     __tablename__ = "bookkeeping_entries"
 

@@ -21,6 +21,7 @@ import Bookkeeping from "./pages/Bookkeeping";
 import Customers from "./pages/Customers";
 import FeedbackPage from "./pages/FeedbackPage";
 import CompanyDetail from "./pages/CompanyDetail";
+import EmployeePay from "./pages/EmployeePay";
 import CompanyStatement from "./pages/CompanyStatement";
 import EmailProducts from "./pages/EmailProducts";
 import Flyers from "./pages/Flyers";
@@ -231,6 +232,7 @@ export default function App() {
         <Route path="/tasks" element={<RequireSection section="tasks"><Tasks /></RequireSection>} />
         <Route path="/notifications" element={<RequireSection section="notifications"><Notifications /></RequireSection>} />
         <Route path="/bookkeeping" element={<RequireSection section="bookkeeping"><Bookkeeping /></RequireSection>} />
+        <Route path="/bookkeeping/employees/:id" element={<RequireSection section="bookkeeping"><EmployeePay /></RequireSection>} />
         <Route path="/bookkeeping/:id" element={<RequireSection section="bookkeeping"><CompanyDetail /></RequireSection>} />
         <Route path="/bookkeeping/:id/statement" element={<RequireSection section="bookkeeping"><CompanyStatement /></RequireSection>} />
         <Route path="/settings" element={<RequireSection section="settings"><Settings /></RequireSection>} />

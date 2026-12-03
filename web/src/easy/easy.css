@@ -235,3 +235,11 @@ input { font: inherit; }
 .easy-match-grid .easy-product.going .easy-badge { color: #b3261e; }
 .easy-old-bar { position: sticky; bottom: 0; display: flex; padding: 12px 0 4px; background: linear-gradient(transparent, #fff8f2 30%); }
 .easy-old-bar .easy-btn { min-height: 90px; font-size: 26px; }
+
+/* employees: hours and payments, side by side on a wide tablet */
+.easy-pay-sum { text-align: center; font-size: 20px; margin: 0; color: #4a3f37; }
+.easy-pay-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
+.easy-pay-cols .easy-day { margin-left: 0; margin-right: 0; }
+.easy-pay-row { grid-template-columns: 1.3fr 1.3fr auto auto; }
+.easy-pay-row .easy-btn.small { min-height: 44px; padding: 6px 12px; font-size: 16px; flex: none; }
+.easy-pay-paid { color: #6b5d52; font-style: normal; font-size: 16px; }

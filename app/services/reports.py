@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
+    EmployeePayment,
     Expense,
     FulfillmentStatus,
     FulfillmentType,
@@ -190,6 +191,13 @@ def _labor_cost(db: Session, start: datetime, end: datetime) -> Decimal:
     for _user_id, clock_in, clock_out, hourly_rate in rows:
         hours = Decimal((clock_out - clock_in).total_seconds()) / Decimal(3600)
         total += hours * hourly_rate
+    # Money paid to employees in Bookkeeping, on the day it was paid. These
+    # don't flag shifts paid, so nothing above is counted twice.
+    total += db.scalar(
+        select(func.coalesce(func.sum(EmployeePayment.amount), 0)).where(
+            EmployeePayment.paid_on >= start.date(), EmployeePayment.paid_on < end.date()
+        )
+    ) or Decimal(0)
     return total
 
 
