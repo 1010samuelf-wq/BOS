@@ -1,30 +1,17 @@
-// Just Cake's public menu: a browse-only shop window in the shop's own colours
-// (cocoa and caramel, from the logo). Category buttons, one toolbar for
-// search / price / sort, products grouped by category, and a product that
-// opens up larger. No basket and no online ordering on purpose: to order,
-// customers call the shop. The phone number is deliberately not printed.
+// Just Cake's public menu: a browse-only shop window. The logo centred at the
+// top, categories under it, then search, sort and a grid of products that
+// open up larger. There is no basket and no online ordering on purpose: to
+// order, customers call the shop. The phone number is deliberately not printed.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { listCategories, listProducts, type PublicProduct } from "./api";
-import { applyFilters, money, PRICE_BANDS, SORTS, type SortKey } from "./catalog";
+import { applyFilters, money, SORTS, type SortKey } from "./catalog";
 import logo from "./logo.png";
 
 const CALL = "To place an order, please call us.";
 
-/** A small picture for each category button. */
-function iconFor(category: string): string {
-  const c = category.toLowerCase();
-  if (c.includes("cake")) return "🎂";
-  if (c.includes("cookie")) return "🍪";
-  if (c.includes("bread") || c.includes("challah") || c.includes("babka")) return "🍞";
-  if (c.includes("platter") || c.includes("mini")) return "🧁";
-  if (c.includes("dessert") || c.includes("individual")) return "🍮";
-  if (c.includes("tart") || c.includes("pie")) return "🥧";
-  if (c.includes("season") || c.includes("holiday")) return "✨";
-  return "🍰";
-}
-
+/** The category in the address (?category=…), so a link can open on one. */
 function categoryFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("category");
 }
@@ -32,24 +19,20 @@ function categoryFromUrl(): string | null {
 function ProductCard({ p, onOpen }: { p: PublicProduct; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
   return (
-    <button className="card" onClick={onOpen} aria-label={`View ${p.name}`}>
-      <span className="card-photo">
+    <button className="product" onClick={onOpen} aria-label={`View ${p.name}`}>
+      <span className="product-photo">
         {p.photo_url && !broken
           ? <img src={p.photo_url} alt="" loading="lazy" onError={() => setBroken(true)} />
-          : <span className="card-empty" aria-hidden="true">{iconFor(p.category ?? "")}</span>}
+          : <span className="product-empty" aria-hidden="true">🍰</span>}
+        {p.photos.length > 1 && <span className="product-more">{p.photos.length} photos</span>}
       </span>
-      <span className="card-body">
-        <span className="card-name">{p.name}</span>
-        {p.description && <span className="card-desc">{p.description}</span>}
-        <span className="card-foot">
-          <span className="card-price">{money(p.price)}</span>
-          <span className="card-more">{p.photos.length > 1 ? `${p.photos.length} photos` : "Look closer"} →</span>
-        </span>
-      </span>
+      <span className="product-name">{p.name}</span>
+      <span className="product-price">{money(p.price)}</span>
     </button>
   );
 }
 
+/** One product, opened up: big photos, the description, and how to order. */
 function ProductViewer({ product, onClose }: { product: PublicProduct; onClose: () => void }) {
   const photos = product.photos.length ? product.photos : product.photo_url ? [product.photo_url] : [];
   const [index, setIndex] = useState(0);
@@ -65,29 +48,32 @@ function ProductViewer({ product, onClose }: { product: PublicProduct; onClose: 
   });
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={product.name} onClick={(e) => e.stopPropagation()}>
-        <button className="sheet-close" onClick={onClose} aria-label="Close">✕</button>
-        <div className="sheet-photo">
-          {photos[index] ? <img src={photos[index]} alt={product.name} />
-            : <div className="sheet-empty">{iconFor(product.category ?? "")}</div>}
+      <div className="viewer" role="dialog" aria-label={product.name} onClick={(e) => e.stopPropagation()}>
+        <button className="viewer-close" onClick={onClose} aria-label="Close">✕</button>
+        <div className="viewer-stage">
+          {photos[index] ? <img src={photos[index]} alt={product.name} /> : <div className="viewer-empty">🍰</div>}
           {photos.length > 1 && (
             <>
-              <button className="sheet-arrow left" onClick={() => step(-1)} aria-label="Previous photo">‹</button>
-              <button className="sheet-arrow right" onClick={() => step(1)} aria-label="Next photo">›</button>
-              <div className="sheet-dots">
-                {photos.map((u, i) => (
-                  <button key={u} className={i === index ? "is-on" : ""} onClick={() => setIndex(i)} aria-label={`Photo ${i + 1}`} />
-                ))}
-              </div>
+              <button className="viewer-arrow left" onClick={() => step(-1)} aria-label="Previous photo">‹</button>
+              <button className="viewer-arrow right" onClick={() => step(1)} aria-label="Next photo">›</button>
             </>
           )}
         </div>
-        <div className="sheet-info">
-          {product.category && <span className="sheet-tag">{iconFor(product.category)} {product.category}</span>}
-          <h2 className="sheet-name">{product.name}</h2>
-          {product.description && <p className="sheet-desc">{product.description}</p>}
-          <div className="sheet-price">{money(product.price)}</div>
-          <div className="sheet-call">📞 {CALL}</div>
+        {photos.length > 1 && (
+          <div className="viewer-thumbs">
+            {photos.map((url, i) => (
+              <button key={url} className={`viewer-thumb${i === index ? " is-active" : ""}`} onClick={() => setIndex(i)}>
+                <img src={url} alt="" />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="viewer-info">
+          {product.category && <div className="viewer-category">{product.category}</div>}
+          <h2 className="viewer-name">{product.name}</h2>
+          <div className="viewer-price">{money(product.price)}</div>
+          {product.description && <p className="viewer-description">{product.description}</p>}
+          <p className="viewer-call">📞 {CALL}</p>
         </div>
       </div>
     </div>
@@ -99,16 +85,17 @@ export default function App() {
   const [categories, setCategories] = useState<string[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState<string | null>(categoryFromUrl);
-  const [band, setBand] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("featured");
   const [viewing, setViewing] = useState<number | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     listProducts().then(setProducts).catch(() => setLoadError(true));
     listCategories().then(setCategories).catch(() => setCategories([]));
   }, []);
+
+  // Keep the address in step with the category, so it can be shared.
   useEffect(() => {
     const url = new URL(window.location.href);
     if (category) url.searchParams.set("category", category);
@@ -117,66 +104,62 @@ export default function App() {
   }, [category]);
 
   const all = products ?? [];
+  // Only categories that have something in them, in the shop's own order.
   const shown = useMemo(() => categories.filter((c) => all.some((p) => p.category === c)), [categories, all]);
   const visible = useMemo(
-    () => applyFilters(all, { categories: category ? [category] : [], bands: band ? [band] : [], search, sort }),
-    [all, category, band, search, sort],
+    () => applyFilters(all, { categories: category ? [category] : [], bands: [], search, sort }),
+    [all, category, search, sort],
   );
-  // "All" with nothing else picked reads like a printed menu: a section per
-  // category. Anything narrower is one grid.
-  const grouped = !category && !band && !search.trim() && sort === "featured";
-  const sections = grouped
-    ? [...shown, null].map((c) => ({ title: c, items: visible.filter((p) => (c === null ? !p.category || !shown.includes(p.category) : p.category === c)) }))
-        .filter((s) => s.items.length > 0)
-    : [{ title: null as string | null, items: visible }];
   const pick = (c: string | null) => {
     setCategory(c);
-    menuRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const reset = () => { setCategory(null); setBand(null); setSearch(""); setSort("featured"); };
 
   return (
     <div className="site">
-      <header className="hero">
-        <div className="hero-inner">
-          <div className="hero-logo"><img src={logo} alt="Just Cake" /></div>
-          <div className="hero-text">
-            <h1>Baked for your table</h1>
-            <p>Browse our cakes, platters and pastries.</p>
-            <span className="hero-call">📞 {CALL}</span>
-          </div>
-        </div>
-      </header>
+      <div className="announce">{CALL}</div>
 
-      <div className="rail" ref={menuRef}>
-        <div className="rail-inner">
-          <button className={`pill${category === null ? " is-on" : ""}`} onClick={() => pick(null)}>
-            <span>🍰</span> Everything
+      <header className="topbar">
+        <div className="topbar-row">
+          <span className="topbar-side" />
+          <button className="brand" onClick={() => pick(null)} aria-label="Just Cake — all products">
+            <img src={logo} alt="Just Cake" />
           </button>
+          <span className="topbar-side right">
+            <button className="icon-btn" aria-label="Search" onClick={() => searchRef.current?.focus()}>
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" />
+              </svg>
+            </button>
+          </span>
+        </div>
+        <nav className="nav" aria-label="Categories">
+          <button className={`nav-link${category === null ? " is-active" : ""}`} onClick={() => pick(null)}>Shop all</button>
           {shown.map((c) => (
-            <button key={c} className={`pill${category === c ? " is-on" : ""}`} onClick={() => pick(c)}>
-              <span>{iconFor(c)}</span> {c}
+            <button key={c} className={`nav-link${category === c ? " is-active" : ""}`} onClick={() => pick(c)}>
+              {c}
             </button>
           ))}
-        </div>
-      </div>
+        </nav>
+      </header>
 
-      <main className="menu">
-        <div className="tools">
-          <label className="find">
-            <span aria-hidden="true">🔎</span>
-            <input type="search" placeholder="Find a cake, a cookie…" value={search}
-              onChange={(e) => setSearch(e.target.value)} aria-label="Search the menu" />
-          </label>
-          <div className="prices" role="group" aria-label="Price">
-            {PRICE_BANDS.map((b) => (
-              <button key={b.key} className={`chip${band === b.key ? " is-on" : ""}`}
-                onClick={() => setBand(band === b.key ? null : b.key)}>{b.label}</button>
-            ))}
-          </div>
-          <label className="order">
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort">
-              {SORTS.map((s) => <option key={s.key} value={s.key}>{s.key === "featured" ? "Our order" : s.label}</option>)}
+      <main className="shop">
+        <h1 className="shop-title">{category ?? "Our Menu"}</h1>
+
+        <label className="search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" />
+          </svg>
+          <input ref={searchRef} type="search" placeholder="Search products" value={search}
+            onChange={(e) => setSearch(e.target.value)} aria-label="Search products" />
+        </label>
+
+        <div className="toolbar">
+          <span className="result-count"><b>{visible.length}</b> {visible.length === 1 ? "Product" : "Products"}</span>
+          <label className="sort">
+            <span>Sort</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </label>
         </div>
@@ -186,35 +169,19 @@ export default function App() {
         ) : !products ? (
           <p className="state">Loading the menu…</p>
         ) : visible.length === 0 ? (
-          <p className="state">Nothing matches that. <button className="link" onClick={reset}>See everything</button></p>
+          <p className="state">Nothing matches.{" "}
+            <button className="link" onClick={() => { setCategory(null); setSearch(""); }}>Show everything</button>
+          </p>
         ) : (
-          <>
-            {!grouped && (
-              <div className="found">
-                <span>{category ? <>{iconFor(category)} <b>{category}</b> · </> : null}{visible.length} {visible.length === 1 ? "item" : "items"}</span>
-                <button className="link" onClick={reset}>Clear</button>
-              </div>
-            )}
-            {sections.map((s) => (
-              <section key={s.title ?? "all"} className="group">
-                {grouped && (
-                  <h2 className="group-title">
-                    <span>{iconFor(s.title ?? "")}</span> {s.title ?? "More"}
-                    <small>{s.items.length}</small>
-                  </h2>
-                )}
-                <div className="cards">
-                  {s.items.map((p) => <ProductCard key={p.id} p={p} onOpen={() => setViewing(p.id)} />)}
-                </div>
-              </section>
-            ))}
-          </>
+          <div className="grid">
+            {visible.map((p) => <ProductCard key={p.id} p={p} onOpen={() => setViewing(p.id)} />)}
+          </div>
         )}
       </main>
 
-      <footer className="foot">
-        <div className="foot-logo"><img src={logo} alt="Just Cake" /></div>
-        <p>{CALL}</p>
+      <footer className="footer">
+        <img src={logo} alt="Just Cake" className="footer-logo" />
+        <p className="footer-call">{CALL}</p>
       </footer>
 
       {viewing !== null && products?.some((p) => p.id === viewing) && (
