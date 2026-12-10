@@ -41,27 +41,10 @@ export interface PublicProduct {
   photo_url: string | null;
   /** Every photo, cover first. photo_url is photos[0]. */
   photos: string[];
+  /** A sentence or two for customers. Optional. */
+  description?: string | null;
 }
 
 export const listProducts = () => request<PublicProduct[]>("/public/products");
 
 export const listCategories = () => request<string[]>("/public/categories");
-
-export interface PublicContact {
-  business_name: string | null;
-  business_phone: string | null;
-}
-
-export const getContact = () => request<PublicContact>("/public/contact");
-
-export interface InquiryItemIn {
-  product_id: number;
-  quantity: number;
-}
-
-export const submitInquiry = (body: {
-  customer_name: string;
-  customer_phone: string;
-  note?: string;
-  items: InquiryItemIn[];
-}) => request<{ id: number }>("/public/inquiries", { method: "POST", body });

@@ -19,7 +19,7 @@ web/          admin dashboard (React + Vite + TanStack Query)  -> just-cake-dash
                 web/src/easy/)                                -> just-cake-easy.fly.dev
                                                                  = easy.justcakemtl.com
 tablet/       tablet POS (Expo / React Native, expo-router)     -> EAS OTA channel "production"
-menu/         public ordering site (React + Vite)               -> justcakeskosher.com
+menu/         public menu site, view only: to order, customers call -> justcakeskosher.com
 docs/         spec, deployment, backups, permissions, in-flight handoffs
 ```
 
