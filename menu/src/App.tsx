@@ -144,7 +144,7 @@ export default function App() {
       </header>
 
       <main className="shop">
-        <h1 className="shop-title">{category ?? "Our Menu"}</h1>
+        <h1 className="shop-title">{category ?? "Our Products"}</h1>
 
         <label className="search">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -165,9 +165,9 @@ export default function App() {
         </div>
 
         {loadError ? (
-          <p className="state">We couldn't load the menu. Please try again shortly.</p>
+          <p className="state">We couldn't load our products. Please try again shortly.</p>
         ) : !products ? (
-          <p className="state">Loading the menu…</p>
+          <p className="state">Loading our products…</p>
         ) : visible.length === 0 ? (
           <p className="state">Nothing matches.{" "}
             <button className="link" onClick={() => { setCategory(null); setSearch(""); }}>Show everything</button>
