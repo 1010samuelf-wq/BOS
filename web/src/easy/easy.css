@@ -243,3 +243,8 @@ input { font: inherit; }
 .easy-pay-row { grid-template-columns: 1.3fr 1.3fr auto auto; }
 .easy-pay-row .easy-btn.small { min-height: 44px; padding: 6px 12px; font-size: 16px; flex: none; }
 .easy-pay-paid { color: #6b5d52; font-style: normal; font-size: 16px; }
+
+/* price list: "don't need it" sits under Save, quieter */
+.easy-plist-remove { background: #f1ece6; color: #6b5d52; box-shadow: none; min-height: 52px; font-size: 18px; }
+.easy-plist-gone { grid-template-columns: 1.4fr 1.2fr auto; }
+.easy-plist-gone .easy-btn.small { min-height: 48px; font-size: 17px; flex: none; }

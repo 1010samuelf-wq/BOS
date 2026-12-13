@@ -146,6 +146,38 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
     onSettled: () => setSavingRow(null),
   });
 
+  // "Don't need this one": off the list straight away, with an Undo; the
+  // removed ones can be brought back from the list under the table.
+  const removedQ = useQuery({ queryKey: ["product-list-removed", listName], queryFn: () => api.listRemovedItems(listName) });
+  const [lastRemoved, setLastRemoved] = useState<ProductListRow | null>(null);
+  const reload = async () => {
+    // Back from the server, with this browser's typing laid over it again.
+    const fresh = await base.refetch();
+    if (fresh.data) setRows(startingRows(fresh.data, loadDraft(listName)));
+    client.invalidateQueries({ queryKey: ["product-list-removed", listName] });
+    client.invalidateQueries({ queryKey: ["product-lists"] });
+    client.invalidateQueries({ queryKey: ["products"] });
+  };
+  const remove = useMutation({
+    mutationFn: (row: ProductListRow) => api.removeListItem(listName, row.baker_name),
+    onSuccess: (_, row) => {
+      setRows((rs) => (rs ?? []).filter((x) => x.baker_name !== row.baker_name));
+      setLastRemoved(row);
+      setResult(null);
+      setStale(true);
+      client.invalidateQueries({ queryKey: ["product-list-removed", listName] });
+      client.invalidateQueries({ queryKey: ["product-lists"] });
+      client.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  const bringBack = useMutation({
+    mutationFn: (row: ProductListRow) => api.bringBackListItem(listName, row.baker_name),
+    onSuccess: async () => { setLastRemoved(null); await reload(); },
+    onError: (e) => setError(errorText(e)),
+  });
+  const removedRows = removedQ.data ?? [];
+
   // A plain div either way (a component defined here would remount the inputs
   // on every keystroke): a card of its own, or a section inside "Old lists".
   const box = nested
@@ -156,6 +188,15 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
   if (!base.data || !rows) return null;
   // Everything on the list is done. Say so once, right after the save that
   // finished it; after that the card has nothing left to offer.
+  if (rows.length === 0 && removedRows.length > 0) {
+    return (
+      <div {...box}>
+        <h2 style={{ marginTop: 0 }}>{title}</h2>
+        <p className="muted" style={{ marginBottom: 0 }}>Nothing left to do on this list.</p>
+        <RemovedItems rows={removedRows} busy={bringBack.isPending} onBringBack={(r) => bringBack.mutate(r)} />
+      </div>
+    );
+  }
   if (rows.length === 0) {
     if (saved === null) return null;
     return (
@@ -296,6 +337,15 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
                         >
                           {savingRow === r.baker_name ? "Saving…" : "Save"}
                         </button>
+                        <button
+                          className="btn neutral sm"
+                          style={{ marginTop: 6, display: "block" }}
+                          disabled={busy || remove.isPending}
+                          title="Don't need this one: take it off the list (it can be brought back)"
+                          onClick={() => remove.mutate(r)}
+                        >
+                          Remove
+                        </button>
                       </td>
                     </tr>
                   );
@@ -305,6 +355,14 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
           </div>
 
           {error && <p className="error">{error}</p>}
+          {lastRemoved && (
+            <p>
+              Removed "{lastRemoved.name}" from this list.{" "}
+              <button className="btn neutral sm" disabled={bringBack.isPending} onClick={() => bringBack.mutate(lastRemoved)}>
+                Undo
+              </button>
+            </p>
+          )}
           {saved !== null && (
             <p>
               <strong>Saved {saved} product{saved === 1 ? "" : "s"}.</strong> They're in the catalog below
@@ -344,7 +402,36 @@ function ListCard({ list, title, startOpen = false, nested = false }: {
               </button>
             )}
           </div>
+          <RemovedItems rows={removedRows} busy={bringBack.isPending} onBringBack={(r) => bringBack.mutate(r)} />
         </>
+      )}
+    </div>
+  );
+}
+
+/** Items taken off a list, to bring back. */
+function RemovedItems({ rows, busy, onBringBack }: {
+  rows: ProductListRow[];
+  busy: boolean;
+  onBringBack: (r: ProductListRow) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (rows.length === 0) return null;
+  return (
+    <div style={{ marginTop: 12 }}>
+      <button className="btn neutral sm" onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide removed" : `Removed from this list (${rows.length})`}
+      </button>
+      {open && (
+        <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+          {rows.map((r) => (
+            <li key={r.baker_name} className="row" style={{ gap: 8, alignItems: "center", padding: "4px 0" }}>
+              <span>{r.name}</span>
+              <span className="muted" style={{ fontSize: 12 }}>({r.baker_name})</span>
+              <button className="btn neutral sm" disabled={busy} onClick={() => onBringBack(r)}>Bring back</button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

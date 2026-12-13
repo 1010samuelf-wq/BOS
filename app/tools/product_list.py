@@ -24,7 +24,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Product
+from app.models import Product, ProductListDismissal
 from app.services.product_flags import name_key
 
 
@@ -140,12 +140,35 @@ def _live(matches: list[Product]) -> list[Product]:
     return on_sale or matches
 
 
+def removed(db: Session, list_name: str) -> set[str]:
+    """The baker's names of the items taken off this list ("don't need")."""
+    return set(db.scalars(
+        select(ProductListDismissal.baker_name).where(ProductListDismissal.list_name == list_name)
+    ))
+
+
+def remove_row(db: Session, list_name: str, baker_name: str, user_id: int | None) -> None:
+    if baker_name not in removed(db, list_name):
+        db.add(ProductListDismissal(list_name=list_name, baker_name=baker_name, dismissed_by=user_id))
+        db.flush()
+
+
+def bring_back(db: Session, list_name: str, baker_name: str) -> None:
+    row = db.scalar(select(ProductListDismissal).where(
+        ProductListDismissal.list_name == list_name, ProductListDismissal.baker_name == baker_name))
+    if row is not None:
+        db.delete(row)  # a flag, not data: the item itself never left the list's file
+        db.flush()
+
+
 def not_on_list(db: Session, rows: list[Row], list_name: str) -> list[Product]:
     """Products on sale that this list doesn't settle or still offer: not
     saved from it (or a newer one), and not matched by any of its rows, so
-    taking them off sale can't lose an item still waiting to be saved."""
+    taking them off sale can't lose an item still waiting to be saved. An item
+    taken off the list doesn't count as offered: it isn't needed."""
     cat = _catalog(db)
-    offered = {p.id for r in rows for p in cat.match(r)}
+    gone = removed(db, list_name)
+    offered = {p.id for r in rows if r.baker_name not in gone for p in cat.match(r)}
     return [
         p for p in db.execute(select(Product).where(Product.active.is_(True)).order_by(Product.name)).scalars()
         if (p.price_list is None or p.price_list < list_name) and p.id not in offered
@@ -176,10 +199,13 @@ class Offer:
 
 def remaining(db: Session, rows: list[Row], list_name: str | None = None) -> list[Offer]:
     """The rows still to do — what Settings needs to offer. A row is done once
-    a product settles it (see `_done`)."""
+    a product settles it (see `_done`), or once it's taken off the list."""
     cat = _catalog(db)
+    gone = removed(db, list_name) if list_name else set()
     out: list[Offer] = []
     for r in rows:
+        if r.baker_name in gone:
+            continue
         matches = _live(cat.match(r))
         if not matches:
             out.append(Offer(r))

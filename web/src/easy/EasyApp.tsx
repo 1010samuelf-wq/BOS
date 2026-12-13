@@ -1615,6 +1615,38 @@ function PriceListItems({ list }: { list: ProductList }) {
     onError: (e, row) => setErrors((x) => ({ ...x, [row.baker_name]: errorText(e) })),
   });
 
+  // "Don't need this one": off the list at once, with an Undo; removed ones
+  // can be brought back from the list at the bottom. Nothing is deleted.
+  const removedQ = useQuery({ queryKey: ["product-list-removed", list.name], queryFn: () => api.listRemovedItems(list.name) });
+  const [lastRemoved, setLastRemoved] = useState<ProductListRow | null>(null);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const refreshLists = () => {
+    client.invalidateQueries({ queryKey: ["product-list-removed", list.name] });
+    client.invalidateQueries({ queryKey: ["product-lists"] });
+    client.invalidateQueries({ queryKey: ["products"] });
+  };
+  const remove = useMutation({
+    mutationFn: (row: ProductListRow) => api.removeListItem(list.name, row.baker_name),
+    onSuccess: (_, row) => {
+      setRows((rs) => (rs ?? []).filter((x) => x.baker_name !== row.baker_name));
+      setLastRemoved(row);
+      setJustSaved(null);
+      refreshLists();
+    },
+    onError: (e, row) => setErrors((x) => ({ ...x, [row.baker_name]: errorText(e) })),
+  });
+  const bringBack = useMutation({
+    mutationFn: (row: ProductListRow) => api.bringBackListItem(list.name, row.baker_name),
+    onSuccess: async () => {
+      setLastRemoved(null);
+      // Back from the server, with this tablet's typing laid over it again.
+      const fresh = await base.refetch();
+      if (fresh.data) setRows(startingRows(fresh.data, loadDraft(list.name)));
+      refreshLists();
+    },
+  });
+  const removedRows = removedQ.data ?? [];
+
   if (base.isError) return <p className="easy-error">{errorText(base.error)}</p>;
   if (!rows) return <p className="easy-wait">Loading…</p>;
   const edit = (key: string, patch: Partial<ProductListRow>) => {
@@ -1626,7 +1658,13 @@ function PriceListItems({ list }: { list: ProductList }) {
   return (
     <>
       {justSaved && <p className="easy-saved">✅ Saved “{justSaved}”. It's in Products now.</p>}
-      {rows.length === 0 && <p className="easy-wait">🎉 Everything on this list is saved.</p>}
+      {lastRemoved && (
+        <p className="easy-saved" style={{ background: "#f1ece6", color: "#4a3f37" }}>
+          🗑 Took “{lastRemoved.name}” off this list.{" "}
+          <button className="easy-link" disabled={bringBack.isPending} onClick={() => bringBack.mutate(lastRemoved)}>↩ Undo</button>
+        </p>
+      )}
+      {rows.length === 0 && <p className="easy-wait">🎉 Nothing left to do on this list.</p>}
       <div className="easy-plist">
         {rows.map((r) => {
           const busy = save.isPending && save.variables?.baker_name === r.baker_name;
@@ -1664,10 +1702,33 @@ function PriceListItems({ list }: { list: ProductList }) {
                 }}>
                 {busy ? "Saving…" : "✓ Save"}
               </button>
+              <button className="easy-btn easy-plist-remove" disabled={remove.isPending || save.isPending}
+                onClick={() => remove.mutate(r)}>
+                🗑 Don't need it — take it off the list
+              </button>
             </div>
           );
         })}
       </div>
+      {removedRows.length > 0 && (
+        <div className="easy-col" style={{ gap: 10 }}>
+          <button className="easy-btn" style={{ background: "#8a8f98", alignSelf: "flex-start" }} onClick={() => setShowRemoved((o) => !o)}>
+            {showRemoved ? "▲ Hide the removed ones" : `🗂 Taken off this list (${removedRows.length})`}
+          </button>
+          {showRemoved && (
+            <div className="easy-ledger">
+              {removedRows.map((r) => (
+                <div key={r.baker_name} className="easy-ledger-row easy-plist-gone">
+                  <span>{r.name}</span>
+                  <span className="easy-plist-baker">“{r.baker_name}”</span>
+                  <button className="easy-btn small" style={{ background: "#4f8cff" }} disabled={bringBack.isPending}
+                    onClick={() => bringBack.mutate(r)}>↩ Bring back</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

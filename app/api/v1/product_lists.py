@@ -7,6 +7,7 @@ default; `apply: true` writes. Gated on settings, like editing products.
 """
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.errors import not_found
@@ -20,6 +21,7 @@ from app.schemas.product_list import (
     ProductListImportOut,
     ProductListOfferOut,
     ProductListOut,
+    ProductListRow,
 )
 from app.tools import product_list as pl
 
@@ -75,6 +77,51 @@ def products_not_on_list(
     if path is None:
         raise not_found(f"Product list {name!r} not found")
     return pl.not_on_list(db, pl.read_list(path), name)
+
+
+class ListItemIn(BaseModel):
+    baker_name: str = Field(min_length=1, max_length=300)
+
+
+def _row_on(name: str, baker_name: str) -> None:
+    path = pl.list_path(name)
+    if path is None:
+        raise not_found(f"Product list {name!r} not found")
+    if baker_name not in {r.baker_name for r in pl.read_list(path)}:
+        raise not_found(f"{baker_name!r} isn't on {name}")
+
+
+@router.get("/{name}/removed", response_model=list[ProductListRow])
+def removed_items(
+    name: str, db: Session = Depends(get_db), _: User = Depends(require_section("settings"))
+):
+    """Items taken off this list, in the list's order, to bring back."""
+    path = pl.list_path(name)
+    if path is None:
+        raise not_found(f"Product list {name!r} not found")
+    gone = pl.removed(db, name)
+    return [ProductListRow(**r.__dict__) for r in pl.read_list(path) if r.baker_name in gone]
+
+
+@router.post("/{name}/remove", status_code=204)
+def remove_item(
+    name: str, payload: ListItemIn, db: Session = Depends(get_db),
+    user: User = Depends(require_section("settings")),
+):
+    """ "Don't need this one": the item stops being offered by this list."""
+    _row_on(name, payload.baker_name)
+    pl.remove_row(db, name, payload.baker_name, user.id)
+    db.commit()
+
+
+@router.post("/{name}/bring-back", status_code=204)
+def bring_back_item(
+    name: str, payload: ListItemIn, db: Session = Depends(get_db),
+    _: User = Depends(require_section("settings")),
+):
+    _row_on(name, payload.baker_name)
+    pl.bring_back(db, name, payload.baker_name)
+    db.commit()
 
 
 @router.post("/import", response_model=ProductListImportOut)

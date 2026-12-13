@@ -233,6 +233,13 @@ export const getProductList = (name: string) =>
 // On sale but not from this list and not waiting on it: the old ones.
 export const listNotOnList = (name: string) =>
   api<Product[]>(`/product-lists/${encodeURIComponent(name)}/not-on-list`);
+// "Don't need this one": off the list (nothing deleted), and back again.
+export const removeListItem = (name: string, baker_name: string) =>
+  api<void>(`/product-lists/${encodeURIComponent(name)}/remove`, { method: "POST", body: { baker_name } });
+export const bringBackListItem = (name: string, baker_name: string) =>
+  api<void>(`/product-lists/${encodeURIComponent(name)}/bring-back`, { method: "POST", body: { baker_name } });
+export const listRemovedItems = (name: string) =>
+  api<ProductListRow[]>(`/product-lists/${encodeURIComponent(name)}/removed`);
 export const importProductList = (rows: ProductListRow[], apply: boolean, list?: string) =>
   api<ProductListImport>("/product-lists/import", { method: "POST", body: { rows, apply, list } });
 // Supplier price sheets shipped with the app: preview, then apply.

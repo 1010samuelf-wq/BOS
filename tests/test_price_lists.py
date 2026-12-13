@@ -217,3 +217,50 @@ def test_not_on_list_needs_a_real_list_and_the_settings_section(client, make_use
     assert client.get(f"{URL}/nope/not-on-list").status_code == 404
     _, _, cashier = make_user("Cashier Cass", "cashier")
     assert cashier.get(f"{URL}/{NEW}/not-on-list").status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# taking items the shop doesn't need off a list
+# ---------------------------------------------------------------------------
+def _remove(client, name, baker):
+    r = client.post(f"{URL}/{name}/remove", json={"baker_name": baker})
+    assert r.status_code == 204, r.text
+
+
+def _count_of(client, name):
+    return next(l["rows"] for l in client.get(URL).json() if l["name"] == name)
+
+
+def test_an_item_not_needed_comes_off_the_new_list_and_can_come_back(client):
+    _remove(client, NEW, "Tarts")
+    assert "Tarts" not in {r["baker_name"] for r in _rows(client, NEW)}
+    assert _count_of(client, NEW) == 57
+    assert [r["baker_name"] for r in client.get(f"{URL}/{NEW}/removed").json()] == ["Tarts"]
+    _remove(client, NEW, "Tarts")  # twice is harmless
+    assert _count_of(client, NEW) == 57
+
+    r = client.post(f"{URL}/{NEW}/bring-back", json={"baker_name": "Tarts"})
+    assert r.status_code == 204
+    assert "Tarts" in {r["baker_name"] for r in _rows(client, NEW)}
+    assert client.get(f"{URL}/{NEW}/removed").json() == []
+
+
+def test_the_old_list_has_its_own_removals(client):
+    _remove(client, OLD, "Rum balls")
+    assert "Rum balls" not in {r["baker_name"] for r in _rows(client, OLD)}
+    assert _count_of(client, OLD) == 44
+    assert _count_of(client, NEW) == 58  # the new list is untouched
+
+
+def test_a_removed_item_no_longer_holds_back_the_old_product_clean_up(client, make_product):
+    make_product(name="Lemon Cake", price="100.00")  # the new list offers to update it
+    assert "Lemon Cake" not in [p["name"] for p in client.get(f"{URL}/{NEW}/not-on-list").json()]
+    _remove(client, NEW, "Lemon")  # not needed after all: it's an old product now
+    assert "Lemon Cake" in [p["name"] for p in client.get(f"{URL}/{NEW}/not-on-list").json()]
+
+
+def test_only_items_on_the_list_can_be_removed(client, make_user):
+    assert client.post(f"{URL}/{NEW}/remove", json={"baker_name": "Not on it"}).status_code == 404
+    assert client.post(f"{URL}/nope/remove", json={"baker_name": "Tarts"}).status_code == 404
+    _, _, cashier = make_user("Cashier Cass", "cashier")
+    assert cashier.post(f"{URL}/{NEW}/remove", json={"baker_name": "Tarts"}).status_code == 403

@@ -25,6 +25,7 @@ from app.models.bookkeeping import Company, EmployeePayment, LedgerEntry
 from app.models.catalog import (
     Ingredient,
     Product,
+    ProductListDismissal,
     ProductPhoto,
     Recipe,
     RecipeItem,
@@ -73,6 +74,7 @@ __all__ = [
     "Ingredient",
     "Product",
     "ProductPhoto",
+    "ProductListDismissal",
     "Recipe",
     "RecipeItem",
     "Order",

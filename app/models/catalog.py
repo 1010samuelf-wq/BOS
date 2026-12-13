@@ -139,3 +139,17 @@ class RecipeItem(Base):
 
     recipe: Mapped[Recipe] = relationship(back_populates="items")
     ingredient: Mapped[Ingredient] = relationship()
+
+
+class ProductListDismissal(Base, TimestampMixin):
+    """An item on a price list that the shop doesn't need: it stops being
+    offered by that list. Nothing is deleted — the row is still in the
+    list's file — and taking this away ("bring back") offers it again."""
+
+    __tablename__ = "product_list_dismissals"
+    __table_args__ = (UniqueConstraint("list_name", "baker_name", name="uq_product_list_dismissal"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    list_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    baker_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    dismissed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
