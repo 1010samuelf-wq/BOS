@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 # set — GET /products/categories returns these plus whatever is actually in use.
 PRODUCT_CATEGORIES: list[str] = [
     "Pareve Miniatures",
-    "Pareve Cakes",
+    # One cakes category: "Pareve Cakes" was merged into it (migration 0036).
+    "Cakes",
     "Dairy Miniatures",
     "Dairy Cakes",
     "Tarts",
