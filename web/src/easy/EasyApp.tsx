@@ -50,7 +50,7 @@ import {
   type Customer,
 } from "./cart";
 import { customersByOwed, openOf, parseAmount, partlyPaid, recentEntries, recentPayments, unpaidBills, vendorsByOwed } from "./books";
-import { blankForm, changes, formOf, formProblem, toCreate, type ProductForm } from "./products";
+import { blankForm, changes, formOf, formProblem, hasNoCategory, toCreate, type ProductForm } from "./products";
 import { ALL, NO_PHOTO, isFull, matchList, nextPhoto, withoutPhoto } from "./photos";
 import { orderFromScan, type OrderStart } from "./scanned";
 import { hoursLabel, owedLabel, parseHours } from "./pay";
@@ -64,6 +64,8 @@ const AUTO_PIN = 6;
 
 /** The Products filter for flagged names; can't clash with a real category. */
 const TO_CHECK = "\u0000to-check";
+/** The Products filter for products with no category yet. */
+const NO_CAT = "\u0000no-category";
 
 const PEOPLE_COLORS = ["#ff7a59", "#4f8cff", "#2bb673", "#a35cff", "#ffb020", "#ff5c8a", "#14b8c4", "#8a6b4f"];
 
@@ -1288,6 +1290,8 @@ function Products({ onBack }: { onBack: () => void }) {
   const inbox = useQuery({ queryKey: ["photo-inbox"], queryFn: api.listInboxPhotos });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  // In the "No category" view a tap opens a quick category picker, not the editor.
+  const [sorting, setSorting] = useState<Product | null>(null);
 
   const allLists = lists.data ?? [];
   const currentList = allLists.find((l) => l.current) ?? allLists[0];
@@ -1297,6 +1301,10 @@ function Products({ onBack }: { onBack: () => void }) {
   if (showPhotos) return <PhotoInbox onBack={() => setShowPhotos(false)} />;
   if (showList && currentList) {
     return <PriceLists current={currentList} old={allLists.filter((l) => l !== currentList)} onBack={() => setShowList(false)} />;
+  }
+  if (sorting) {
+    return <PickCategory product={sorting} onBack={() => setSorting(null)}
+      onOpenEditor={() => { setEditing(sorting); setSorting(null); }} />;
   }
   if (editing) {
     return (
@@ -1308,9 +1316,13 @@ function Products({ onBack }: { onBack: () => void }) {
     );
   }
   const all = products.data ?? [];
-  const categories = [...new Set(all.map((p) => p.category ?? "Other"))].sort();
+  // Real categories only: products with none have their own button.
+  const categories = [...new Set(all.filter((p) => !hasNoCategory(p)).map((p) => p.category!.trim()))].sort();
+  const noCat = all.filter(hasNoCategory).length;
   const inView = (p: Product) =>
-    category === TO_CHECK ? flags.has(p.id) : !category || (p.category ?? "Other") === category;
+    category === TO_CHECK ? flags.has(p.id)
+      : category === NO_CAT ? hasNoCategory(p)
+      : !category || (p.category ?? "").trim() === category;
   const shown = all
     .filter((p) => inView(p) && matchesSearch(p, search))
     .sort(byNameAndSize);
@@ -1336,6 +1348,11 @@ function Products({ onBack }: { onBack: () => void }) {
             ⚠️ To check ({flags.size})
           </button>
         )}
+        {noCat > 0 && (
+          <button className={`easy-choice-btn warn${category === NO_CAT ? " on" : ""}`} onClick={() => setCategory(NO_CAT)}>
+            ❓ No category ({noCat})
+          </button>
+        )}
         <Choice on={category === null} onClick={() => setCategory(null)}>⭐ Everything</Choice>
         {categories.map((c) => (
           <Choice key={c} on={category === c} onClick={() => setCategory(c)}>{emojiFor(c)} {c}</Choice>
@@ -1347,12 +1364,20 @@ function Products({ onBack }: { onBack: () => void }) {
           Tap one to fix the name, stop selling the extra one, or mark the name fine.
         </div>
       )}
+      {category === NO_CAT && (
+        <div className="easy-note">
+          These have <b>no category</b> yet. Tap one, then tap its category — it moves there and leaves this list.
+        </div>
+      )}
       {products.isError && <p className="easy-error">{errorText(products.error)}</p>}
       {products.isLoading && <p className="easy-wait">Loading…</p>}
-      {products.data && shown.length === 0 && <p className="easy-wait">Nothing found.</p>}
+      {products.data && shown.length === 0 && (
+        <p className="easy-wait">{category === NO_CAT ? "🎉 Every product has a category." : "Nothing found."}</p>
+      )}
       <div className="easy-products">
         {shown.map((p) => (
-          <button key={p.id} className="easy-product easy-product-main" onClick={() => setEditing(p)}>
+          <button key={p.id} className="easy-product easy-product-main"
+            onClick={() => (category === NO_CAT ? setSorting(p) : setEditing(p))}>
             <ProductPicture p={p} size={110} />
             <span className="easy-product-name">{p.name}</span>
             <span className="easy-price">${p.price}</span>
@@ -1364,6 +1389,61 @@ function Products({ onBack }: { onBack: () => void }) {
             )}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** One product with no category: tap its category and it's done. */
+function PickCategory({ product, onBack, onOpenEditor }: {
+  product: Product;
+  onBack: () => void;
+  onOpenEditor: () => void;
+}) {
+  const client = useQueryClient();
+  const known = useQuery({ queryKey: ["product-categories"], queryFn: api.listCategories });
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (c: string) => api.updateProduct(product.id, { category: c }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["products"] });
+      client.invalidateQueries({ queryKey: ["product-categories"] });
+      onBack();
+    },
+    onError: (e) => setProblem(errorText(e)),
+  });
+  return (
+    <div className="easy-screen">
+      <TopBar title="Which category?" onBack={onBack} sub />
+      <div className="easy-form">
+        <div className="easy-photo-row">
+          <ProductPicture p={product} size={130} />
+          <div className="easy-col" style={{ gap: 6 }}>
+            <h2 style={{ margin: 0, fontSize: 30 }}>{product.name}</h2>
+            <span className="easy-badge">${product.price}</span>
+          </div>
+        </div>
+        <div className="easy-label">Tap its category</div>
+        <div className="easy-choice">
+          {(known.data ?? []).map((c) => (
+            <Choice key={c} on={false} onClick={() => !save.isPending && save.mutate(c)}>{emojiFor(c)} {c}</Choice>
+          ))}
+          <Choice on={typing} onClick={() => setTyping(true)}>➕ New category</Choice>
+        </div>
+        {known.isError && <p className="easy-error">{errorText(known.error)}</p>}
+        {typing && (
+          <div className="easy-row" style={{ alignItems: "flex-end" }}>
+            <label style={{ flex: 1 }}>New category<input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus /></label>
+            <button className="easy-btn go" disabled={save.isPending || !typed.trim()} onClick={() => save.mutate(typed.trim())}>✓ Save</button>
+          </div>
+        )}
+        {save.isPending && <p className="easy-wait" style={{ margin: 0 }}>Saving…</p>}
+        {problem && <p className="easy-error" style={{ margin: 0 }}>{problem}</p>}
+        <button className="easy-link" style={{ alignSelf: "flex-start", fontSize: 20 }} onClick={onOpenEditor}>
+          ✏️ Open the full product instead
+        </button>
       </div>
     </div>
   );

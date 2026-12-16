@@ -45,3 +45,12 @@ describe("the product form", () => {
     });
   });
 });
+
+describe("products without a category", () => {
+  it("counts empty and blank as none", async () => {
+    const { hasNoCategory } = await import("./products");
+    expect(hasNoCategory({ category: null })).toBe(true);
+    expect(hasNoCategory({ category: "  " })).toBe(true);
+    expect(hasNoCategory({ category: "Cakes" })).toBe(false);
+  });
+});

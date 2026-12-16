@@ -68,3 +68,8 @@ export function changes(p: Product, f: ProductForm): Partial<Product> {
   if (description !== (p.description ?? null)) out.description = description;
   return out;
 }
+
+/** No category yet (empty or blank): the ones to sort into one. */
+export function hasNoCategory(p: Pick<Product, "category">): boolean {
+  return !(p.category ?? "").trim();
+}
