@@ -34,7 +34,10 @@ def add(db: Session, *, url: str, filename: str | None, user: User) -> InboxPhot
 
 
 def _get(db: Session, photo_id: int) -> InboxPhoto:
-    photo = db.get(InboxPhoto, photo_id)
+    # Locked until this request commits: a double-tap sends the same photo
+    # twice, and without the lock both copies would land on the product. The
+    # second waits, then finds the photo already gone.
+    photo = db.scalar(select(InboxPhoto).where(InboxPhoto.id == photo_id).with_for_update())
     if photo is None:
         raise not_found(f"Inbox photo {photo_id} not found")
     return photo

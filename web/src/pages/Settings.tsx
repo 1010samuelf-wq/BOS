@@ -322,6 +322,11 @@ function PhotoManager({
     onSuccess: invalidate,
     onError: onErr,
   });
+  const toInbox = useMutation({
+    mutationFn: (photoId: number) => api.productPhotoToInbox(product.id, photoId),
+    onSuccess: invalidate,
+    onError: onErr,
+  });
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -347,7 +352,16 @@ function PhotoManager({
                   )}
                   <button
                     className="btn neutral sm"
+                    disabled={toInbox.isPending}
+                    title="On the wrong product? Send it back to the Photo inbox to match it again"
+                    onClick={() => toInbox.mutate(ph.id)}
+                  >
+                    Back to inbox
+                  </button>
+                  <button
+                    className="btn neutral sm"
                     disabled={remove.isPending}
+                    title="Goes to the Deleted page, where it can be restored"
                     onClick={() => remove.mutate(ph.id)}
                   >
                     Remove

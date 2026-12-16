@@ -248,3 +248,10 @@ input { font: inherit; }
 .easy-plist-remove { background: #f1ece6; color: #6b5d52; box-shadow: none; min-height: 52px; font-size: 18px; }
 .easy-plist-gone { grid-template-columns: 1.4fr 1.2fr auto; }
 .easy-plist-gone .easy-btn.small { min-height: 48px; font-size: 17px; flex: none; }
+
+/* a product's photos, each can go back to Photos if it's on the wrong product */
+.easy-gallery-row { display: flex; gap: 14px; overflow-x: auto; padding: 4px 0 8px; }
+.easy-gallery-item { position: relative; flex: none; width: 190px; display: flex; flex-direction: column; gap: 8px; }
+.easy-gallery-item img { width: 190px; height: 150px; object-fit: cover; border-radius: 16px; background: #fff0e3; }
+.easy-gallery-item .easy-btn.small { min-height: 52px; font-size: 16px; padding: 8px 10px; flex: none; }
+.easy-gallery-cover { position: absolute; top: 8px; left: 8px; background: rgba(255,255,255,.92); border-radius: 999px; padding: 3px 10px; font-size: 14px; font-weight: 800; }

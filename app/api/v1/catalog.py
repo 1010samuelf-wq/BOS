@@ -230,6 +230,9 @@ def delete_product(
             # itself: the recipe cascades away with it, and a costing nobody
             # can read back is worse than one sitting here in the snapshot.
             "had_recipe": recipe is not None,
+            # Every photo, cover first, so a restore brings back the gallery,
+            # not just the cover.
+            "photos": [p.url for p in sorted(product.photos, key=lambda p: (p.position, p.id))],
         },
         user=user,
     )
@@ -275,10 +278,25 @@ def delete_product_photo(
     product_id: int,
     photo_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_section("settings")),
+    user: User = Depends(require_section("settings")),
 ):
-    """Remove one photo. Deleting the cover promotes the next one."""
-    product = product_photos.delete_photo(db, product_id, photo_id)
+    """Remove one photo. Deleting the cover promotes the next one. It goes to
+    the Deleted page first and can be restored from there."""
+    product = product_photos.delete_photo(db, product_id, photo_id, user=user)
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+@router.post("/products/{product_id}/photos/{photo_id}/to-inbox", response_model=ProductOut)
+def product_photo_to_inbox(
+    product_id: int,
+    photo_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_section("settings")),
+):
+    """Matched to the wrong product: back to the Photos inbox to match again."""
+    product = product_photos.to_inbox(db, product_id, photo_id, user)
     db.commit()
     db.refresh(product)
     return product

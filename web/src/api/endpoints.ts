@@ -190,6 +190,9 @@ export const deleteProduct = (id: number) =>
   api<void>(`/products/${id}`, { method: "DELETE" });
 export const deleteProductPhoto = (productId: number, photoId: number) =>
   api<Product>(`/products/${productId}/photos/${photoId}`, { method: "DELETE" });
+// Matched to the wrong product: back to the Photos inbox to match again.
+export const productPhotoToInbox = (productId: number, photoId: number) =>
+  api<Product>(`/products/${productId}/photos/${photoId}/to-inbox`, { method: "POST" });
 export const setProductCover = (productId: number, photoId: number) =>
   api<Product>(`/products/${productId}/photos/${photoId}/cover`, { method: "POST" });
 export const getTabletBuild = () => api<TabletBuild>("/settings/tablet-build");

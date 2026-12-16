@@ -29,6 +29,9 @@ const KIND_LABEL: Record<string, string> = {
   order_payment: "Payment on an order",
   customer: "Customer",
   inbox_photo: "Unassigned photo",
+  product_photo: "Product photo",
+  product: "Product",
+  employee_payment: "Payment to an employee",
 };
 const KIND_ICON: Record<string, string> = {
   ledger_entry: "📒",
@@ -38,6 +41,9 @@ const KIND_ICON: Record<string, string> = {
   order_payment: "💵",
   customer: "🧑‍🍳",
   inbox_photo: "🖼",
+  product_photo: "🖼",
+  product: "🍰",
+  employee_payment: "👩‍🍳",
 };
 
 export default function Trash() {

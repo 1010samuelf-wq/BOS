@@ -149,3 +149,54 @@ def test_the_inbox_needs_the_settings_section(client, s3, make_user, make_produc
         f"/api/v1/photo-inbox/{photo['id']}/assign", json={"product_id": p["id"]}
     ).status_code == 403
     assert cashier.delete(f"/api/v1/photo-inbox/{photo['id']}").status_code == 403
+
+
+@pytest.mark.skipif(
+    __import__("app.database", fromlist=["engine"]).engine.dialect.name != "postgresql",
+    reason="row locking is a Postgres guarantee; SQLite runs one writer at a time anyway",
+)
+def test_a_double_tap_puts_the_photo_on_the_product_once(client, s3, make_product, monkeypatch):
+    """Both taps of a double-tap arrive together: one assigns, the other finds
+    the photo gone. Without the lock both added it, so it showed up twice."""
+    import threading
+
+    from app.core.errors import APIError
+    from app.database import SessionLocal
+    from app.services import photo_inbox
+
+    product = make_product(name="Honey Cake", price="28.00")
+    photo_id = _upload(client).json()["id"]
+    # Hold each tap between reading the photo and saving it, so the two
+    # overlap the way they do on a slow connection.
+    import time
+
+    real_add = product_photos.add_photo
+
+    def slow_add(db, product_id, url):
+        time.sleep(0.3)
+        return real_add(db, product_id, url)
+
+    monkeypatch.setattr(product_photos, "add_photo", slow_add)
+    start = threading.Barrier(2)
+    results: list[str] = []
+
+    def tap():
+        db = SessionLocal()
+        try:
+            start.wait()
+            photo_inbox.assign(db, photo_id, product["id"])
+            db.commit()
+            results.append("assigned")
+        except APIError:
+            db.rollback()
+            results.append("already gone")
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=tap) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["already gone", "assigned"]
+    assert len(_product(client, product["id"])["photos"]) == 1

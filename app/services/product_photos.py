@@ -52,16 +52,45 @@ def add_photo(db: Session, product_id: int, url: str) -> Product:
     return product
 
 
-def delete_photo(db: Session, product_id: int, photo_id: int) -> Product:
+def delete_photo(db: Session, product_id: int, photo_id: int, user=None) -> Product:
     product = _product_or_404(db, product_id)
     photo = next((p for p in product.photos if p.id == photo_id), None)
     if photo is None:
         raise not_found(f"Photo {photo_id} not found on product {product_id}")
 
+    # To the trash first, like every delete: the file itself stays in storage,
+    # so restoring just puts the photo back on its product.
+    from app.services import trash
+
+    trash.record(
+        db,
+        kind="product_photo",
+        label=f"{product.name}: a photo",
+        payload={"product_id": product.id, "product_name": product.name, "url": photo.url},
+        user=user,
+    )
     product.photos.remove(photo)
     db.flush()
     # Deleting the cover promotes whatever is next rather than leaving the
     # product with no picture while it still has some.
+    _resync_cover(product)
+    db.flush()
+    return product
+
+
+def to_inbox(db: Session, product_id: int, photo_id: int, user) -> Product:
+    """A photo matched to the wrong product goes back to the Photos inbox,
+    to be matched again. The file itself doesn't move: it's the same picture."""
+    from app.models import InboxPhoto
+
+    product = _product_or_404(db, product_id)
+    photo = next((p for p in product.photos if p.id == photo_id), None)
+    if photo is None:
+        raise not_found(f"Photo {photo_id} not found on product {product_id}")
+    db.add(InboxPhoto(url=photo.url, filename=f"from {product.name}"[:255],
+                      uploaded_by=user.id if user else None))
+    product.photos.remove(photo)
+    db.flush()
     _resync_cover(product)
     db.flush()
     return product

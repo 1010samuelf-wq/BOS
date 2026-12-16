@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import APIError, not_found
-from app.models import Company, EmailTemplate, InboxPhoto, LedgerEntry, Product, TrashItem, User
+from app.models import Company, EmailTemplate, InboxPhoto, LedgerEntry, Product, ProductPhoto, TrashItem, User
 from app.models.base import utcnow
 from app.models.enums import LedgerEntryType
 from app.models.misc import Expense, TimeEntry
@@ -35,7 +35,7 @@ from app.models.misc import Expense, TimeEntry
 # readable but has to be re-entered by hand.
 RESTORABLE = {
     "ledger_entry", "expense", "time_entry", "product", "email_template", "inbox_photo",
-    "employee_payment",
+    "employee_payment", "product_photo",
 }
 
 
@@ -132,14 +132,20 @@ def restore(db: Session, item_id: int) -> TrashItem:
         # order history to reconcile — it comes back as a plain catalog row.
         # A recipe does not: it cascaded away with the product, and payload
         # says whether there was one so nobody is left guessing.
-        db.add(Product(
+        product = Product(
             name=data["name"],
             price=Decimal(data["price"]),
             category=data.get("category"),
             active=bool(data.get("active", True)),
             show_on_menu=bool(data.get("show_on_menu", True)),
             photo_url=data.get("photo_url"),
-        ))
+        )
+        db.add(product)
+        # The gallery too. Older snapshots only kept the cover (photo_url), so
+        # that becomes the one photo, keeping photo_url and the gallery agreed.
+        urls = data.get("photos") or ([data["photo_url"]] if data.get("photo_url") else [])
+        for position, url in enumerate(urls):
+            product.photos.append(ProductPhoto(url=url, position=position))
     elif item.kind == "email_template":
         db.add(EmailTemplate(
             name=data["name"],
@@ -155,6 +161,15 @@ def restore(db: Session, item_id: int) -> TrashItem:
             filename=data.get("filename"),
             uploaded_by=data.get("uploaded_by"),
         ))
+    elif item.kind == "product_photo":
+        from app.services import product_photos
+
+        product = db.get(Product, int(data["product_id"]))
+        if product is None:
+            raise APIError(400, "product_gone",
+                           f"{data.get('product_name') or 'That product'} isn't in the catalog any more. "
+                           "Restore the product first.")
+        product_photos.add_photo(db, product.id, data["url"])
     elif item.kind == "employee_payment":
         from app.models import EmployeePayment
 

@@ -1451,6 +1451,18 @@ function ProductEditor({ start, flag, onBack }: { start: Product | null; flag?: 
     onSuccess: (p) => { setProduct(p); setSaved("Photo added ✓"); refresh(); },
     onError: (e) => setProblem(errorText(e)),
   });
+  // A photo on the wrong product (matched by mistake) goes back to Photos,
+  // to be matched again.
+  const backToPhotos = useMutation({
+    mutationFn: (photoId: number) => api.productPhotoToInbox(product!.id, photoId),
+    onSuccess: (p) => {
+      setProduct(p);
+      setSaved("Sent back to 🖼 Photos — match it to the right product there.");
+      refresh();
+      client.invalidateQueries({ queryKey: ["photo-inbox"] });
+    },
+    onError: (e) => setProblem(errorText(e)),
+  });
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -1489,6 +1501,21 @@ function ProductEditor({ start, flag, onBack }: { start: Product | null; flag?: 
             <p className="easy-wait" style={{ margin: 0 }}>Save it first, then add a photo.</p>
           )}
         </div>
+        {product && product.photos.length > 0 && (
+          <div className="easy-gallery">
+            <div className="easy-label">Its photos ({product.photos.length})</div>
+            <div className="easy-gallery-row">
+              {product.photos.map((ph, i) => (
+                <div key={ph.id} className="easy-gallery-item">
+                  <img src={ph.url} alt="" />
+                  {i === 0 && <span className="easy-gallery-cover">Cover</span>}
+                  <TwoTap label="↩ Wrong product?" confirm="Tap again: back to Photos" color="#8a8f98"
+                    disabled={backToPhotos.isPending} onConfirm={() => backToPhotos.mutate(ph.id)} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {saved && <p className="easy-saved">✅ {saved}</p>}
         {flag && product && !product.name_ok && product.name === flag.name && (
           <div className="easy-note" style={{ margin: 0 }}>
@@ -1926,20 +1953,28 @@ function MatchPhoto({ photo, left, products, onBack, onDone }: {
 }) {
   const [filter, setFilter] = useState<string>(() => (withoutPhoto(products) > 0 ? NO_PHOTO : ALL));
   const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState<Product | null>(null);
+  // The product picked FOR THIS PHOTO. Tied to the photo's id, so when the
+  // next photo opens the Yes button is gone at once: a pick (or a quick
+  // double-tap on Yes) can never carry over onto the next photo.
+  const [pick, setPick] = useState<{ photoId: number; product: Product } | null>(null);
+  const picked = pick && pick.photoId === photo.id ? pick.product : null;
   const [problem, setProblem] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  // A new photo starts fresh: nothing picked, nothing typed.
-  useEffect(() => { setPicked(null); setSearch(""); setProblem(null); }, [photo.id]);
+  // A new photo starts fresh: nothing typed, no old message.
+  useEffect(() => { setSearch(""); setProblem(null); }, [photo.id]);
 
+  // A second tap while the first is still saving is ignored: isPending only
+  // disables the button on the next render, after both taps have landed.
+  const sending = useRef(false);
+  // Each save names its photo itself, never "whatever photo is showing now".
   const assign = useMutation({
-    mutationFn: (p: Product) => api.assignInboxPhoto(photo.id, p.id),
-    onSuccess: (p) => { setAdded(p.name); onDone(photo.id); },
+    mutationFn: (v: { photoId: number; product: Product }) => api.assignInboxPhoto(v.photoId, v.product.id),
+    onSuccess: (p, v) => { setAdded(p.name); onDone(v.photoId); },
     onError: (e) => setProblem(errorText(e)),
   });
   const discard = useMutation({
-    mutationFn: () => api.discardInboxPhoto(photo.id),
-    onSuccess: () => { setAdded(null); onDone(photo.id); },
+    mutationFn: (photoId: number) => api.discardInboxPhoto(photoId),
+    onSuccess: (_, photoId) => { setAdded(null); onDone(photoId); },
     onError: (e) => setProblem(errorText(e)),
   });
   const busy = assign.isPending || discard.isPending;
@@ -1955,7 +1990,12 @@ function MatchPhoto({ photo, left, products, onBack, onDone }: {
           {added && <p className="easy-saved">✅ Added to {added}</p>}
           <a href={photo.url} target="_blank" rel="noreferrer"><img src={photo.url} alt="The photo to match" /></a>
           {picked ? (
-            <button className="easy-btn go easy-match-yes" disabled={busy} onClick={() => assign.mutate(picked)}>
+            <button className="easy-btn go easy-match-yes" disabled={busy}
+              onClick={() => {
+                if (sending.current) return;
+                sending.current = true;
+                assign.mutate({ photoId: photo.id, product: picked }, { onSettled: () => { sending.current = false; } });
+              }}>
               {assign.isPending ? "Saving…" : <>✓ Yes, it's<br /><b>{picked.name}</b></>}
             </button>
           ) : (
@@ -1963,8 +2003,9 @@ function MatchPhoto({ photo, left, products, onBack, onDone }: {
           )}
           {problem && <p className="easy-error" style={{ margin: 0 }}>{problem}</p>}
           <div className="easy-row" style={{ justifyContent: "center", marginTop: "auto" }}>
-            <TwoTap label="🗑 Not a product photo? Throw away" confirm="Tap again to throw it away" color="#b58b7a"
-              disabled={busy} onConfirm={() => discard.mutate()} />
+            {/* Keyed by photo: a half-done "tap again" never carries onto the next photo. */}
+            <TwoTap key={photo.id} label="🗑 Not a product photo? Throw away" confirm="Tap again to throw it away" color="#b58b7a"
+              disabled={busy} onConfirm={() => discard.mutate(photo.id)} />
           </div>
         </div>
         <div className="easy-match-pick">
@@ -1986,7 +2027,7 @@ function MatchPhoto({ photo, left, products, onBack, onDone }: {
               return (
                 <button key={p.id} disabled={full || busy}
                   className={`easy-product easy-product-main${picked?.id === p.id ? " picked" : ""}`}
-                  onClick={() => setPicked(p)}>
+                  onClick={() => setPick({ photoId: photo.id, product: p })}>
                   <ProductPicture p={p} size={90} />
                   <span className="easy-product-name">{p.name}</span>
                   <span className="easy-badge">

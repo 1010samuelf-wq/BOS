@@ -167,3 +167,65 @@ def test_deleting_a_product_takes_its_photos(client, make_product, db):
     assert client.delete(f"/api/v1/products/{p['id']}").status_code == 204
     remaining = db.query(ProductPhoto).filter(ProductPhoto.product_id == p["id"]).count()
     assert remaining == 0
+
+
+# ---------------------------------------------------------------------------
+# nothing about a photo is lost for good
+# ---------------------------------------------------------------------------
+def _photos(client, product_id):
+    return [p for p in client.get("/api/v1/products").json() if p["id"] == product_id][0]["photos"]
+
+
+def _trash_item(client, kind):
+    return next(t for t in client.get("/api/v1/trash").json() if t["kind"] == kind)
+
+
+def test_a_removed_photo_goes_to_the_deleted_page_and_comes_back(client, db, make_product):
+    p = make_product(name="Tart", price="75")
+    _add(db, p["id"], "/a.jpg", "/b.jpg")
+    first = _photos(client, p["id"])[0]["id"]
+    assert client.delete(f"/api/v1/products/{p['id']}/photos/{first}").status_code == 200
+    assert [ph["url"] for ph in _photos(client, p["id"])] == ["/b.jpg"]
+
+    item = _trash_item(client, "product_photo")
+    assert client.post(f"/api/v1/trash/{item['id']}/restore").status_code == 200
+    assert sorted(ph["url"] for ph in _photos(client, p["id"])) == ["/a.jpg", "/b.jpg"]
+    assert _cover(client, p["id"]) == "/b.jpg"  # back at the end, the cover stays
+
+
+def test_a_deleted_product_comes_back_with_all_its_photos(client, db, make_product):
+    p = make_product(name="Fruit Tart", price="75")
+    _add(db, p["id"], "/c.jpg", "/d.jpg", "/e.jpg")
+    assert client.delete(f"/api/v1/products/{p['id']}").status_code == 204
+    item = _trash_item(client, "product")
+    assert client.post(f"/api/v1/trash/{item['id']}/restore").status_code == 200
+    back = next(x for x in client.get("/api/v1/products").json() if x["name"] == "Fruit Tart")
+    assert [ph["url"] for ph in back["photos"]] == ["/c.jpg", "/d.jpg", "/e.jpg"]
+    assert back["photo_url"] == "/c.jpg"
+
+
+def test_a_photo_on_the_wrong_product_goes_back_to_the_inbox(client, db, make_product):
+    wrong = make_product(name="Honey Cake", price="28")
+    _add(db, wrong["id"], "/honey.jpg", "/tart.jpg")
+    tart_photo = _photos(client, wrong["id"])[1]["id"]
+    r = client.post(f"/api/v1/products/{wrong['id']}/photos/{tart_photo}/to-inbox")
+    assert r.status_code == 200, r.text
+    assert [ph["url"] for ph in r.json()["photos"]] == ["/honey.jpg"]
+    inbox = client.get("/api/v1/photo-inbox").json()
+    assert [(i["url"], i["filename"]) for i in inbox] == [("/tart.jpg", "from Honey Cake")]
+
+    # ...and is matched to the right one from there.
+    right = make_product(name="Tart", price="75")
+    assert client.post(f"/api/v1/photo-inbox/{inbox[0]['id']}/assign", json={"product_id": right["id"]}).status_code == 200
+    assert _cover(client, right["id"]) == "/tart.jpg"
+
+
+def test_a_restored_photo_needs_its_product(client, db, make_product):
+    p = make_product(name="Tart", price="75")
+    _add(db, p["id"], "/a.jpg")
+    first = _photos(client, p["id"])[0]["id"]
+    client.delete(f"/api/v1/products/{p['id']}/photos/{first}")
+    client.delete(f"/api/v1/products/{p['id']}")
+    item = _trash_item(client, "product_photo")
+    r = client.post(f"/api/v1/trash/{item['id']}/restore")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "product_gone"
