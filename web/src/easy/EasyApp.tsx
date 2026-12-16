@@ -1765,7 +1765,7 @@ function PriceListItems({ list }: { list: ProductList }) {
           return (
             <div key={r.baker_name} className="easy-plist-card">
               <div className="easy-plist-top">
-                <span>{emojiFor(r.category)} {r.category ?? "Other"}</span>
+                <span>{emojiFor(r.category)} {r.category ?? "No category"}</span>
                 <span className="easy-plist-baker">On the list: “{r.baker_name}”</span>
               </div>
               <label>Name

@@ -45,6 +45,7 @@ def test_pareve_cakes_move_into_cakes_and_nothing_else_moves(client):
     assert _category_of(client, "Loose") is None
 
 
-def test_the_pickers_offer_cakes_not_pareve_cakes(client):
+def test_the_pickers_offer_pareve_cakes_not_cakes(client):
+    """0038 then named the merged category "Pareve Cakes"."""
     cats = client.get("/api/v1/products/categories").json()
-    assert "Cakes" in cats and "Pareve Cakes" not in cats
+    assert "Pareve Cakes" in cats and "Cakes" not in cats

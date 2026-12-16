@@ -24,7 +24,7 @@ def test_public_categories_returns_fixed_preset(anon_client):
     r = anon_client.get("/api/v1/public/categories")
     assert r.status_code == 200
     assert r.json() == [
-        "Pareve Miniatures", "Cakes", "Dairy Miniatures", "Dairy Cakes", "Tarts", "Seasonal",
+        "Pareve Miniatures", "Pareve Cakes", "Dairy Miniatures", "Dairy Cakes", "Tarts", "Seasonal",
     ]
 
 
